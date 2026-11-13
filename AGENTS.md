@@ -1,0 +1,126 @@
+# Flare Network MCP
+
+Guidance for AI agents working in this repository. Read this before changing tools, chain calls, or the HTTP server.
+
+The README is the user-facing manual. This file is how to change the server without breaking its safety rules. Content above the `## agents:` headings applies to every reviewer. Headings below that are for the matching review agent.
+
+## Project overview
+
+`flare-mcp` is an MCP server for the Flare network. It resolves protocol contracts from the FlareContractRegistry at runtime and exposes tools for FAssets, FDC, FTSO, FCC, Smart Accounts, delegation and rewards, P-chain reads, governance proposals, and the Flare Developer Hub.
+
+Two transports share one server:
+
+- **stdio** (`src/index.ts` by default) for local clients. A configured signer may sign transactions.
+- **Streamable HTTP** (`--http` or `MCP_TRANSPORT=http`, `src/http.ts`) for remote clients. Stateless: a new server per request. Signing is off. Callers receive unsigned transactions.
+
+Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testnet. Supported names: `flare`, `coston2`, `songbird`, `coston`.
+
+## Tech stack
+
+- TypeScript, ESM, `"type": "module"`, Node.js 20 or newer (the Docker image uses Node 22)
+- `@modelcontextprotocol/sdk` for the MCP server
+- `viem` for RPC, ABI encoding, and signing
+- `zod` for tool input schemas
+- ABIs from `@flarenetwork/flare-wagmi-periphery-package`
+- Package manager in this repo is npm (`package-lock.json`). Use `npm`, not pnpm or yarn
+- `tsconfig.json`: `NodeNext`, `strict`, `rootDir` `src`, `outDir` `dist`
+
+## Commands
+
+```bash
+npm install
+npm run typecheck     # tsc --noEmit
+npm run build         # tsc → dist/
+npm run dev           # stdio from source (tsx)
+npm run dev:http      # HTTP from source
+npm run inspect       # MCP Inspector against source
+```
+
+There is no test runner and no eslint or prettier script yet. `npm run typecheck` is the check to run after TypeScript changes.
+
+Clients that launch `dist/index.js` need `npm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
+
+## Project structure
+
+```text
+src/
+  index.ts            # stdio or HTTP entry
+  server.ts           # createServer(): instructions, tool registration order
+  http.ts             # Streamable HTTP, health
+  config.ts           # networks, registry address, env
+  clients.ts          # viem clients and the optional signer
+  tools/              # MCP tool registration (thin)
+  tools/common.ts     # shared zod params and annotations
+  tools/aliases.ts    # old tool name → new tool name
+  *.ts                # protocol helpers used by the tools (fassets, fdc, ftso, …)
+  prompts.ts          # guided workflows
+  resources.ts        # MCP resources
+```
+
+Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, and the rest). `src/tools/*.ts` validates input, calls those modules, and shapes the MCP result. Register every new tool module from `createServer()` in `src/server.ts`. Call `enableToolAliases(server)` before any `registerTool`, as the file already does.
+
+## Adding or changing a tool
+
+1. Name it `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
+2. Register it with `server.registerTool` in the matching `src/tools/*.ts` file. Reuse params from `src/tools/common.ts` (`networkParam`, `executeParam`, `addressParam`, `proofParam`).
+3. Mark reads with `readAnnotations` and writes with `writeAnnotations`.
+4. Return a JSON-serializable value through `handler()` from `src/format.ts`.
+5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
+6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
+7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
+8. Run `npm run typecheck`.
+
+Write tools prepare by default. They return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. `execute: true` signs with the configured account and must not broadcast when the simulation fails. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
+
+## Conventions
+
+- ESM imports use the `.js` suffix (`from "./config.js"`), matching `NodeNext`.
+- Network selection goes through `getNetworkConfig`. Endpoint overrides are `<NETWORK>_RPC_URL`, `<NETWORK>_DA_LAYER_URL`, `<NETWORK>_VERIFIER_URL`, and `<NETWORK>_P_CHAIN_URL`.
+- Amounts that users type are decimal strings (`"10"`, `"12.5"`) at the tool boundary. Convert to base units inside the protocol module.
+- Describe every zod field. Clients show those strings as the tool schema.
+- FCC has no write tools. Instructions are sent only by an extension's own InstructionSender.
+- This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
+- Do not read `.env`. Configuration examples belong in `.env.example`.
+- Do not log private keys or API keys.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`. Imperative subject, body explains why. Do not add `Co-authored-by` trailers unless the user asks.
+
+## HTTP and deployment
+
+- `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp`.
+- Signing is off in HTTP mode. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing there.
+- The image builds with `docker build -t flare-mcp .` from the lockfile (`npm ci`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
+
+## Documentation
+
+- `README.md` is for operators: what the server is, how to run it, and the tool catalog. Keep the Flare logo, the short description, and the Overview section at the top.
+- When a tool's behavior changes, update its README row in the same change. The catalog is the contract clients are told about.
+- Search the Flare Developer Hub (`docs_search`, then `docs_fetch`) before describing a protocol flow from memory. Prefer the hub over invented addresses or deprecated State Connector terminology.
+
+## agents: typescript
+
+Flag these in review:
+
+- A new protocol contract address literal anywhere except `FLARE_CONTRACT_REGISTRY`.
+- A tool registered without `readAnnotations` or `writeAnnotations`, or a write tool whose default path broadcasts.
+- A `sendTransaction` or wallet client call outside `src/tx.ts` / `src/clients.ts`.
+- Imports that drop the `.js` suffix, or CommonJS `require`.
+- A renamed tool with no entry in `src/tools/aliases.ts`.
+- A new `register*` function that `createServer()` does not call.
+- Zod fields with no `.describe()`.
+
+## agents: security
+
+Treat signing and XRPL payment construction as critical.
+
+- `MCP_ALLOW_REMOTE_EXECUTE` in HTTP mode must keep throwing. HTTP callers must not be able to spend from a configured signer.
+- Logging, returning, or committing a private key is a finding.
+- Smart Accounts payment builders must not set an XRPL destination tag.
+- Do not add an FCC tool that submits an instruction. Only an extension's InstructionSender may do that.
+- Do not add a tool that signs or submits an XRPL transaction.
+
+## agents: infrastructure
+
+- The production image must stay multi-stage, install from `package-lock.json`, and run as a non-root user.
+- `HEALTHCHECK` must hit `GET /health`.
+- Runtime differences (network, RPC URLs, signer) come from environment variables, not from files copied in at build time.
+- Do not add a database or a persistent volume. The server is stateless. Caches are in-memory.
