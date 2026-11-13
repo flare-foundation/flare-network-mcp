@@ -89,6 +89,8 @@ Do not push to `main`. Branch from `main`, push the branch, and open a merge req
 
 GitLab accepts a handbook subject (below), a `Merge` commit, or a `Revert` commit. The `lgtm` job checks the latest commit on the ref the same way. A subject looks like `feat: add feed reader`.
 
+Sign every commit before pushing. GitLab rejects a push that includes an unsigned commit (`Reject unsigned commits`). The `lgtm` job checks that this push rule is enabled. Sign with an SSH or GPG key registered on the committer's GitLab account. The committer email has to be a verified email on that account.
+
 ### Commit messages
 
 Follow the [Flare handbook](https://flare-handbook.flare.network/repository/commit-messages.html) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). The subject line is:
