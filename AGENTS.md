@@ -82,7 +82,42 @@ Write tools prepare by default. They return `to`, `data`, `value`, a human-reada
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
 - Do not log private keys or API keys.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`. Imperative subject, body explains why. Do not add `Co-authored-by` trailers unless the user asks.
+
+### Git workflow
+
+Do not push to `main`. Branch from `main`, push the branch, and open a merge request. Maintainers merge. Nobody can push to `main`, and force-push stays off.
+
+GitLab accepts a handbook subject (below), a `Merge` commit, or a `Revert` commit. The `lgtm` job checks the latest commit on the ref the same way. A subject looks like `feat: add feed reader`.
+
+### Commit messages
+
+Follow the [Flare handbook](https://flare-handbook.flare.network/repository/commit-messages.html) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). The subject line is:
+
+```text
+<type>: <description>
+```
+
+or, with an optional scope:
+
+```text
+<type>(<scope>): <description>
+```
+
+The description is a short summary in the imperative mood (`add feature`, not `added feature`). Separate a body with a blank line and use it to explain why. Do not add `Co-authored-by` trailers unless the user asks.
+
+| Type | When to use |
+| --- | --- |
+| `feat` | Adding new features or functionality |
+| `fix` | Fixing a bug |
+| `refactor` | Restructuring code without changing behavior |
+| `test` | Adding or updating tests |
+| `docs` | Documentation changes |
+| `chore` | Maintenance tasks (dependencies, tooling, etc.) |
+| `ci` | CI/CD pipeline changes |
+| `chore(release)` | Creating a release |
+| `chore(deploy)` | Updating deploy parameters and scripts for smart contract deploys |
+
+`feat`, `fix`, and `refactor` are the types for production code. `chore` and `test` should not modify production code. When a scope is useful, name the area (`fassets`, `fdc`, `ftso`, `fcc`, `smart-accounts`, `delegation`, `pchain`, `governance`, `chain`, `http`). `release` and `deploy` are the scopes reserved for the `chore` types above.
 
 ## HTTP and deployment
 
