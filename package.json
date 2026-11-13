@@ -18,12 +18,13 @@
     "start:http": "node dist/index.js --http",
     "typecheck": "tsc --noEmit",
     "inspect": "npx @modelcontextprotocol/inspector node --import tsx src/index.ts",
-    "inspect:dist": "npm run build && npx @modelcontextprotocol/inspector node dist/index.js"
+    "inspect:dist": "pnpm run build && pnpm exec @modelcontextprotocol/inspector node dist/index.js"
   },
   "engines": {
     "node": ">=20"
   },
   "license": "MIT",
+  "packageManager": "pnpm@10.20.0",
   "dependencies": {
     "@flarenetwork/flare-wagmi-periphery-package": "^3.9.0",
     "@modelcontextprotocol/sdk": "^1.32.1",

@@ -43,8 +43,8 @@ Agent and contributor conventions live in [AGENTS.md](AGENTS.md). Every setting 
 Node.js 20 or newer.
 
 ```bash
-npm install
-npm run build
+pnpm install
+pnpm run build
 ```
 
 ### Claude Code
@@ -69,8 +69,8 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 
 | Command | Runs |
 |---|---|
-| `npm run inspect` | TypeScript source (`node --import tsx src/index.ts`), no build needed |
-| `npm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
+| `pnpm run inspect` | TypeScript source (`node --import tsx src/index.ts`), no build needed |
+| `pnpm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
 
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
@@ -88,7 +88,7 @@ If you fill in the connection form yourself, set **Transport** to `STDIO`, **Com
 
 [`.cursor/mcp.json`](.cursor/mcp.json) points at a running HTTP server. After adding or changing tools, rebuild and restart so the client picks up the new list:
 
-1. `npm run build` when the client runs `dist/index.js` (source mode with `node --import tsx src/index.ts`, as in `.mcp.json`, does not need a build).
+1. `pnpm run build` when the client runs `dist/index.js` (source mode with `node --import tsx src/index.ts`, as in `.mcp.json`, does not need a build).
 2. Restart the MCP server (Settings → MCP → restart), or **Developer: Reload Window**.
 3. Start a new Agent chat. An open chat keeps the old tool list.
 
@@ -127,8 +127,8 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP, JSON responses) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
 
 ```bash
-npm run build
-HOST=0.0.0.0 PORT=3000 npm run start:http
+pnpm run build
+HOST=0.0.0.0 PORT=3000 pnpm run start:http
 ```
 
 Docker:
