@@ -18,7 +18,6 @@ app:
   port: 3000
   healthPath: /health
 
-# Idle is about 140Mi and 40 requests took it to 170Mi locally; revisit once staging has real traffic.
 resources:
   limits:
     cpu: 500m
