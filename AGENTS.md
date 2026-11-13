@@ -22,23 +22,23 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas
 - ABIs from `@flarenetwork/flare-wagmi-periphery-package`
-- Package manager in this repo is npm (`package-lock.json`). Use `npm`, not pnpm or yarn
+- Package manager in this repo is pnpm (`pnpm-lock.yaml`, `packageManager` in `package.json`). Use `pnpm`, not npm or yarn
 - `tsconfig.json`: `NodeNext`, `strict`, `rootDir` `src`, `outDir` `dist`
 
 ## Commands
 
 ```bash
-npm install
-npm run typecheck     # tsc --noEmit
-npm run build         # tsc → dist/
-npm run dev           # stdio from source (tsx)
-npm run dev:http      # HTTP from source
-npm run inspect       # MCP Inspector against source
+pnpm install
+pnpm run typecheck     # tsc --noEmit
+pnpm run build         # tsc → dist/
+pnpm run dev           # stdio from source (tsx)
+pnpm run dev:http      # HTTP from source
+pnpm run inspect       # MCP Inspector against source
 ```
 
-There is no test runner and no eslint or prettier script yet. `npm run typecheck` is the check to run after TypeScript changes.
+There is no test runner and no eslint or prettier script yet. `pnpm run typecheck` is the check to run after TypeScript changes.
 
-Clients that launch `dist/index.js` need `npm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
+Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
 ## Project structure
 
@@ -68,7 +68,7 @@ Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, a
 5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
 6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
 7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
-8. Run `npm run typecheck`.
+8. Run `pnpm run typecheck`.
 
 Write tools prepare by default. They return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. `execute: true` signs with the configured account and must not broadcast when the simulation fails. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
 
@@ -82,13 +82,50 @@ Write tools prepare by default. They return `to`, `data`, `value`, a human-reada
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
 - Do not log private keys or API keys.
-- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `refactor:`, `docs:`, `chore:`. Imperative subject, body explains why. Do not add `Co-authored-by` trailers unless the user asks.
+
+### Git workflow
+
+Do not push to `main`. Branch from `main`, push the branch, and open a merge request. Maintainers merge. Nobody can push to `main`, and force-push stays off.
+
+GitLab accepts a handbook subject (below), a `Merge` commit, or a `Revert` commit. The `lgtm` job checks the latest commit on the ref the same way. A subject looks like `feat: add feed reader`.
+
+Sign every commit before pushing. GitLab rejects a push that includes an unsigned commit (`Reject unsigned commits`). The `lgtm` job checks that this push rule is enabled. Sign with an SSH or GPG key registered on the committer's GitLab account. The committer email has to be a verified email on that account.
+
+### Commit messages
+
+Follow the [Flare handbook](https://flare-handbook.flare.network/repository/commit-messages.html) and [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). The subject line is:
+
+```text
+<type>: <description>
+```
+
+or, with an optional scope:
+
+```text
+<type>(<scope>): <description>
+```
+
+The description is a short summary in the imperative mood (`add feature`, not `added feature`). Separate a body with a blank line and use it to explain why. Do not add `Co-authored-by` trailers unless the user asks.
+
+| Type | When to use |
+| --- | --- |
+| `feat` | Adding new features or functionality |
+| `fix` | Fixing a bug |
+| `refactor` | Restructuring code without changing behavior |
+| `test` | Adding or updating tests |
+| `docs` | Documentation changes |
+| `chore` | Maintenance tasks (dependencies, tooling, etc.) |
+| `ci` | CI/CD pipeline changes |
+| `chore(release)` | Creating a release |
+| `chore(deploy)` | Updating deploy parameters and scripts for smart contract deploys |
+
+`feat`, `fix`, and `refactor` are the types for production code. `chore` and `test` should not modify production code. When a scope is useful, name the area (`fassets`, `fdc`, `ftso`, `fcc`, `smart-accounts`, `delegation`, `pchain`, `governance`, `chain`, `http`). `release` and `deploy` are the scopes reserved for the `chore` types above.
 
 ## HTTP and deployment
 
 - `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp`.
 - Signing is off in HTTP mode. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing there.
-- The image builds with `docker build -t flare-mcp .` from the lockfile (`npm ci`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
+- The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
 ## Documentation
 

@@ -1,0 +1,7 @@
+minimumReleaseAge: 10080
+minimumReleaseAgeExclude:
+  - '@flarenetwork/flare-wagmi-periphery-package'
+  - 'viem'
+  - 'ox'
+trustPolicy: no-downgrade
+packages: []
