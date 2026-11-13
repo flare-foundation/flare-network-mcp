@@ -75,7 +75,7 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
 ```bash
-npx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
+pnpm dlx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
 ```
 
 You can also edit environment variables in the Inspector sidebar, then reconnect.

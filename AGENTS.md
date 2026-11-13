@@ -22,7 +22,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas
 - ABIs from `@flarenetwork/flare-wagmi-periphery-package`
-- Package manager in this repo is pnpm (`pnpm-lock.yaml`, `packageManager` in `package.json`). Use `pnpm`, not npm or yarn
+- Package manager in this repo is pnpm (`pnpm-lock.yaml`), at the version `packageManager` pins in `package.json` (`corepack enable`). Use `pnpm`, not npm or yarn. `pnpm-workspace.yaml` refuses packages published less than a week ago (`minimumReleaseAge`)
 - `tsconfig.json`: `NodeNext`, `strict`, `rootDir` `src`, `outDir` `dist`
 
 ## Commands
@@ -157,7 +157,7 @@ Treat signing and XRPL payment construction as critical.
 
 ## agents: infrastructure
 
-- The production image must stay multi-stage, install from `package-lock.json`, and run as a non-root user.
+- The production image must stay multi-stage, install from `pnpm-lock.yaml`, and run as a non-root user.
 - `HEALTHCHECK` must hit `GET /health`.
 - Runtime differences (network, RPC URLs, signer) come from environment variables, not from files copied in at build time.
 - Do not add a database or a persistent volume. The server is stateless. Caches are in-memory.

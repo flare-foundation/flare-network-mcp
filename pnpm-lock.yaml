@@ -10,7 +10,7 @@ importers:
     dependencies:
       '@flarenetwork/flare-wagmi-periphery-package':
         specifier: ^3.9.0
-        version: 3.9.0(@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1))(@openzeppelin/contracts@5.6.1)(@tanstack/query-core@5.106.1)(@tanstack/react-query@5.106.1(react@19.3.1))(hardhat-deploy@0.12.4)(react@19.3.1)(solidity-bytes-utils@0.8.4)(zod@4.6.7)
+        version: 3.9.0(@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1))(@openzeppelin/contracts@5.6.1)(@tanstack/query-core@5.107.1)(@tanstack/react-query@5.107.1(react@19.3.1))(hardhat-deploy@0.12.4)(react@19.3.1)(solidity-bytes-utils@0.8.4)(zod@4.6.7)
       '@modelcontextprotocol/sdk':
         specifier: ^1.32.1
         version: 1.32.1(zod@4.6.7)
@@ -338,11 +338,11 @@ packages:
   '@scure/bip39@1.6.0':
     resolution: {integrity: sha512-+lF0BbLiJNwVlev4eKelw1WWLaiKXw7sSl8T6FvBlWkdX+94aGJ4o8XjUdlyhTCjd8c+B3KT3JfS8P0bLRNU6A==}
 
-  '@tanstack/query-core@5.106.1':
-    resolution: {integrity: sha512-erYv/UACddcdgjOL2ixmFdK6tO/AVBeUcTCOtX2N51yZpDQ2U7KJ+xgB/bCNfsF3uoCDTqGHEEbDiFsIO9YUmQ==}
+  '@tanstack/query-core@5.107.1':
+    resolution: {integrity: sha512-PSyAik11oQBEVOiVy5hjZWHmoUqOXqK1WYy4v55mcxozEfKaQgpUMsgnXhWjuESzSht8JfzqMS1m6M/9CpNgvg==}
 
-  '@tanstack/react-query@5.106.1':
-    resolution: {integrity: sha512-ORDvJG/DSfmlFL9lQ8GDkE0VjtQbLeRDY7BL8xjKkQFGLfjFGfNWNuteWgPqA2gPJgLLuWfQ7IX0FlsHCJriyg==}
+  '@tanstack/react-query@5.107.1':
+    resolution: {integrity: sha512-udCOOLp3ZAheUrIHLCe+ZZge6nr2ZUrGMSWcCuXsjY1Bf2JeeE09oxst97PILiCY6N8xo/7bIo3Hvz13zh06FA==}
     peerDependencies:
       '@types/react': ^18 || ^19
       react: ^18 || ^19
@@ -1569,13 +1569,13 @@ snapshots:
       '@ethersproject/properties': 5.8.0
       '@ethersproject/strings': 5.8.0
 
-  '@flarenetwork/flare-wagmi-periphery-package@3.9.0(@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1))(@openzeppelin/contracts@5.6.1)(@tanstack/query-core@5.106.1)(@tanstack/react-query@5.106.1(react@19.3.1))(hardhat-deploy@0.12.4)(react@19.3.1)(solidity-bytes-utils@0.8.4)(zod@4.6.7)':
+  '@flarenetwork/flare-wagmi-periphery-package@3.9.0(@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1))(@openzeppelin/contracts@5.6.1)(@tanstack/query-core@5.107.1)(@tanstack/react-query@5.107.1(react@19.3.1))(hardhat-deploy@0.12.4)(react@19.3.1)(solidity-bytes-utils@0.8.4)(zod@4.6.7)':
     dependencies:
       '@layerzerolabs/lz-evm-protocol-v2': 3.0.168(@openzeppelin/contracts-upgradeable@5.6.1(@openzeppelin/contracts@5.6.1))(@openzeppelin/contracts@5.6.1)(hardhat-deploy@0.12.4)(solidity-bytes-utils@0.8.4)
       '@types/node': 24.19.2
       typescript: 7.0.2
       viem: 2.57.19(typescript@7.0.2)(zod@4.6.7)
-      wagmi: 3.7.11(@tanstack/query-core@5.106.1)(@tanstack/react-query@5.106.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
+      wagmi: 3.7.11(@tanstack/query-core@5.107.1)(@tanstack/react-query@5.107.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
     transitivePeerDependencies:
       - '@base-org/account'
       - '@coinbase/wallet-sdk'
@@ -1658,11 +1658,11 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/base': 1.2.6
 
-  '@tanstack/query-core@5.106.1': {}
+  '@tanstack/query-core@5.107.1': {}
 
-  '@tanstack/react-query@5.106.1(react@19.3.1)':
+  '@tanstack/react-query@5.107.1(react@19.3.1)':
     dependencies:
-      '@tanstack/query-core': 5.106.1
+      '@tanstack/query-core': 5.107.1
       react: 19.3.1
 
   '@types/node@24.19.2':
@@ -1735,21 +1735,21 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@wagmi/connectors@8.2.4(@wagmi/core@3.6.9(@tanstack/query-core@5.106.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)))(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))':
+  '@wagmi/connectors@8.2.4(@wagmi/core@3.6.9(@tanstack/query-core@5.107.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)))(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))':
     dependencies:
-      '@wagmi/core': 3.6.9(@tanstack/query-core@5.106.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
+      '@wagmi/core': 3.6.9(@tanstack/query-core@5.107.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
       viem: 2.57.19(typescript@7.0.2)(zod@4.6.7)
     optionalDependencies:
       typescript: 7.0.2
 
-  '@wagmi/core@3.6.9(@tanstack/query-core@5.106.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))':
+  '@wagmi/core@3.6.9(@tanstack/query-core@5.107.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))':
     dependencies:
       eventemitter3: 5.0.1
       mipd: 0.0.7(typescript@7.0.2)
       viem: 2.57.19(typescript@7.0.2)(zod@4.6.7)
       zustand: 5.0.0(react@19.3.1)(use-sync-external-store@1.4.0(react@19.3.1))
     optionalDependencies:
-      '@tanstack/query-core': 5.106.1
+      '@tanstack/query-core': 5.107.1
       typescript: 7.0.2
     transitivePeerDependencies:
       - '@types/react'
@@ -2508,11 +2508,11 @@ snapshots:
       - utf-8-validate
       - zod
 
-  wagmi@3.7.11(@tanstack/query-core@5.106.1)(@tanstack/react-query@5.106.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)):
+  wagmi@3.7.11(@tanstack/query-core@5.107.1)(@tanstack/react-query@5.107.1(react@19.3.1))(react@19.3.1)(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)):
     dependencies:
-      '@tanstack/react-query': 5.106.1(react@19.3.1)
-      '@wagmi/connectors': 8.2.4(@wagmi/core@3.6.9(@tanstack/query-core@5.106.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)))(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
-      '@wagmi/core': 3.6.9(@tanstack/query-core@5.106.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
+      '@tanstack/react-query': 5.107.1(react@19.3.1)
+      '@wagmi/connectors': 8.2.4(@wagmi/core@3.6.9(@tanstack/query-core@5.107.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7)))(typescript@7.0.2)(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
+      '@wagmi/core': 3.6.9(@tanstack/query-core@5.107.1)(react@19.3.1)(typescript@7.0.2)(use-sync-external-store@1.4.0(react@19.3.1))(viem@2.57.19(typescript@7.0.2)(zod@4.6.7))
       react: 19.3.1
       use-sync-external-store: 1.4.0(react@19.3.1)
       viem: 2.57.19(typescript@7.0.2)(zod@4.6.7)

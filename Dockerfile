@@ -1,9 +1,12 @@
 # Flare Network MCP: Streamable HTTP server image.
 FROM node:22-alpine AS build
 WORKDIR /app
+# pnpm prune asks before removing node_modules without this
+ENV CI=true
+# pnpm at the version package.json pins (packageManager)
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN corepack install && pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
 RUN pnpm run build && pnpm prune --prod
