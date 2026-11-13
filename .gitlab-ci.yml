@@ -1,0 +1,8 @@
+default:
+  tags:
+    - flarenetwork
+  artifacts:
+    expire_in: 3 days
+
+include:
+  - component: gitlab.com/flarenetwork/ci-components-private/component@2
