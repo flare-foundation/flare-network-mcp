@@ -13,7 +13,7 @@ include:
 
 # Live read-only Inspector checks. The included component supplies the lint job.
 inspector:
-  stage: lint
+  stage: test
   image: node:22
   timeout: 30m
   rules:
