@@ -71,6 +71,9 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 |---|---|
 | `pnpm run inspect` | TypeScript source (`node --import tsx src/index.ts`), no build needed |
 | `pnpm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
+| `pnpm run test:inspector` | Headless Inspector CLI against `node dist/index.js`. Build first |
+
+Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, and `pnpm run test:inspector`. The call list is in [TESTING.md](TESTING.md).
 
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 

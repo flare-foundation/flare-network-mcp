@@ -6,6 +6,11 @@ minimumReleaseAgeExclude:
   - 'viem@2.57.19'
   - 'ox@0.14.65'
 trustPolicy: no-downgrade
+# Inspector depends on chokidar@^4.0.3. 4.0.3 is the only matching release, and it
+# has no provenance while 4.0.2 did, so the no-downgrade check rejects it.
+trustPolicyExclude:
+  - chokidar@4.0.3
+  - pino@9.14.0
 # tsx's bundler; its install script only checks the binary
 allowBuilds:
   esbuild: false
