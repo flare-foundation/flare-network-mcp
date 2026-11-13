@@ -39,7 +39,6 @@ const txIdParam = z
   .transform((v) => (v.startsWith("0x") ? v : `0x${v}`).toLowerCase())
   .describe("Underlying-chain transaction hash (XRPL hash with or without 0x)");
 
-
 /** Prepares a request with the verifier and quotes the FdcHub fee for it. */
 async function prepareWithFee(network: NetworkName, chain: SourceChain, attestationType: AttestationType, body: Record<string, unknown>) {
   const cfg = getNetworkConfig(network);
@@ -87,7 +86,10 @@ export function registerFdcTools(server: McpServer) {
       inputSchema: {
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("FDC attestation type"),
-        sourceChain: z.enum(SOURCE_CHAINS).optional().describe("Verifier source (default: xrp; web2 for Web2Json; this network's chain for EVMTransaction)"),
+        sourceChain: z
+          .enum(SOURCE_CHAINS)
+          .optional()
+          .describe("Verifier source (default: xrp; web2 for Web2Json; this network's chain for EVMTransaction)"),
         transactionId: txIdParam.optional(),
         proofOwner: optionalAddressParam("XRPPayment only: address allowed to use the proof (default zero address = anyone)"),
         address: z.string().optional().describe("AddressValidity only: the address to validate on the source chain"),
@@ -114,7 +116,10 @@ export function registerFdcTools(server: McpServer) {
         } else if (attestationType === "Payment") {
           if (!transactionId) throw new Error("Provide transactionId or requestBody.");
           body = { transactionId, inUtxo: "0", utxo: "0" };
-        } else throw new Error(`${attestationType} needs an explicit requestBody${attestationType === "Web2Json" ? " (or use fdc_prepare_web2json)" : ""}.`);
+        } else
+          throw new Error(
+            `${attestationType} needs an explicit requestBody${attestationType === "Web2Json" ? " (or use fdc_prepare_web2json)" : ""}.`,
+          );
       }
       return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, attestationType), attestationType, body);
     }),
@@ -128,7 +133,10 @@ export function registerFdcTools(server: McpServer) {
         "Describe an FDC attestation type without calling the verifier: what it proves, supported source chains, which tool prepares it, an example requestBody, " +
         "and the request and response struct fields (names and Solidity types, read from the FdcVerification ABI). Omit attestationType to list all types.",
       inputSchema: {
-        attestationType: z.enum(ATTESTATION_TYPES).optional().describe("Attestation type (omit to list all with their summaries and sources)"),
+        attestationType: z
+          .enum(ATTESTATION_TYPES)
+          .optional()
+          .describe("Attestation type (omit to list all with their summaries and sources)"),
       },
       annotations: { readOnlyHint: true },
     },
@@ -152,23 +160,43 @@ export function registerFdcTools(server: McpServer) {
         network: networkParam,
         sourceChain: z.enum(["eth", "flr", "sgb"]).optional().describe("Chain the transaction is on (default: this network's chain)"),
         transactionHash: hexParam("Transaction hash (0x…)"),
-        requiredConfirmations: z.number().int().min(0).max(65535).optional().describe("Confirmations required on the source chain (default 1)"),
+        requiredConfirmations: z
+          .number()
+          .int()
+          .min(0)
+          .max(65535)
+          .optional()
+          .describe("Confirmations required on the source chain (default 1)"),
         provideInput: z.boolean().optional().describe("Include the transaction input data (default false)"),
         listEvents: z.boolean().optional().describe("Include emitted events (default true)"),
-        logIndices: z.array(z.number().int().min(0)).max(50).optional().describe("Only these log indices (block-level, sorted); empty = all, up to 50"),
+        logIndices: z
+          .array(z.number().int().min(0))
+          .max(50)
+          .optional()
+          .describe("Only these log indices (block-level, sorted); empty = all, up to 50"),
       },
       annotations: readAnnotations,
     },
-    handler(async ({ network, sourceChain, transactionHash, requiredConfirmations = 1, provideInput = false, listEvents = true, logIndices = [] }) => {
-      const cfg = getNetworkConfig(network);
-      return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"), "EVMTransaction", {
+    handler(
+      async ({
+        network,
+        sourceChain,
         transactionHash,
-        requiredConfirmations: String(requiredConfirmations),
-        provideInput,
-        listEvents,
-        logIndices: [...logIndices].sort((a, b) => a - b),
-      });
-    }),
+        requiredConfirmations = 1,
+        provideInput = false,
+        listEvents = true,
+        logIndices = [],
+      }) => {
+        const cfg = getNetworkConfig(network);
+        return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"), "EVMTransaction", {
+          transactionHash,
+          requiredConfirmations: String(requiredConfirmations),
+          provideInput,
+          listEvents,
+          logIndices: [...logIndices].sort((a, b) => a - b),
+        });
+      },
+    ),
   );
 
   server.registerTool(
@@ -185,7 +213,10 @@ export function registerFdcTools(server: McpServer) {
         headers: jsonMapParam("Request headers as an object or JSON string (default {})"),
         queryParams: jsonMapParam("Query parameters as an object or JSON string (default {})"),
         body: jsonMapParam("Request body as an object or JSON string (default {})"),
-        postProcessJq: z.string().min(1).describe('jq filter producing the values to encode, e.g. "{name: .name, height: (.height | tonumber)}"'),
+        postProcessJq: z
+          .string()
+          .min(1)
+          .describe('jq filter producing the values to encode, e.g. "{name: .name, height: (.height | tonumber)}"'),
         abiSignature: abiSignatureParam,
       },
       annotations: readAnnotations,
@@ -305,7 +336,8 @@ export function registerFdcTools(server: McpServer) {
     "fdc_decode_web2json",
     {
       title: "FDC: decode Web2Json data",
-      description: "Decode the abiEncodedData from a Web2Json proof (data.responseBody.abiEncodedData) using the same abiSignature as the request. Offline.",
+      description:
+        "Decode the abiEncodedData from a Web2Json proof (data.responseBody.abiEncodedData) using the same abiSignature as the request. Offline.",
       inputSchema: {
         abiEncodedData: hexParam("data.responseBody.abiEncodedData from the proof"),
         abiSignature: abiSignatureParam,

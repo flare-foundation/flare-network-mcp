@@ -5,7 +5,14 @@ import { iEntityManagerAbi } from "../abis.js";
 import { getPublicClient } from "../clients.js";
 import { getNetworkConfig, type NetworkName } from "../config.js";
 import { amount, handler } from "../format.js";
-import { getBalanceAndStake, getCurrentValidators, getStakingParameters, P_CHAIN_DECIMALS, type PChainOwner, type PChainValidator } from "../pchain.js";
+import {
+  getBalanceAndStake,
+  getCurrentValidators,
+  getStakingParameters,
+  P_CHAIN_DECIMALS,
+  type PChainOwner,
+  type PChainValidator,
+} from "../pchain.js";
 import { getContractAddress } from "../registry.js";
 import { getProviderNames, MULTICALL3, parseNodeId } from "../staking.js";
 import { networkParam, readAnnotations } from "./common.js";
@@ -93,7 +100,10 @@ export function registerPChainTools(server: McpServer) {
         nodeIds: z.array(nodeIdParam).max(100).optional().describe("Only these nodes"),
         provider: z.string().optional().describe("Case-insensitive substring of the FTSO provider name"),
         connectedOnly: z.boolean().optional().describe("Skip nodes that are currently disconnected"),
-        sortBy: z.enum(SORTS).optional().describe("stake (total, default), delegated, uptime, fee (lowest first), endTime (soonest first), delegators"),
+        sortBy: z
+          .enum(SORTS)
+          .optional()
+          .describe("stake (total, default), delegated, uptime, fee (lowest first), endTime (soonest first), delegators"),
         limit: z.number().int().min(1).max(500).optional().describe("Max validators returned (default 25)"),
       },
       annotations: readAnnotations,
@@ -104,7 +114,10 @@ export function registerPChainTools(server: McpServer) {
       const [all, params] = await Promise.all([getCurrentValidators(cfg.name), getStakingParameters(cfg.name)]);
       const wanted = nodeIds ? new Set(nodeIds) : undefined;
       let validators = all.filter((v) => (!wanted || wanted.has(v.nodeID)) && (!connectedOnly || v.connected));
-      const providers = await providersForNodes(cfg.name, validators.map((v) => v.nodeID));
+      const providers = await providersForNodes(
+        cfg.name,
+        validators.map((v) => v.nodeID),
+      );
       if (provider) validators = validators.filter((v) => providers.get(v.nodeID)?.name?.toLowerCase().includes(provider.toLowerCase()));
 
       const total = (v: PChainValidator) => BigInt(v.weight) + BigInt(v.delegatorWeight ?? 0);
@@ -164,7 +177,8 @@ export function registerPChainTools(server: McpServer) {
         validationRewardOwner: owner(v.validationRewardOwner),
         delegationRewardOwner: owner(v.delegationRewardOwner),
         potentialReward: v.potentialReward === undefined ? undefined : amount(BigInt(v.potentialReward), P_CHAIN_DECIMALS, symbol),
-        accruedDelegateeReward: v.accruedDelegateeReward === undefined ? undefined : amount(BigInt(v.accruedDelegateeReward), P_CHAIN_DECIMALS, symbol),
+        accruedDelegateeReward:
+          v.accruedDelegateeReward === undefined ? undefined : amount(BigInt(v.accruedDelegateeReward), P_CHAIN_DECIMALS, symbol),
         blsPublicKey: v.signer?.publicKey,
         delegators: delegators.slice(0, delegatorLimit).map((d) => ({
           txId: d.txID,
@@ -187,7 +201,11 @@ export function registerPChainTools(server: McpServer) {
         "P-chain addresses are bech32 (P-flare1…, P-costwo1…); for the C-chain view of the same stakes use staking_get_stakes with the 0x address.",
       inputSchema: {
         network: networkParam,
-        addresses: z.array(pChainAddressParam).min(1).max(20).describe('P-chain addresses, e.g. ["P-flare1…"]. Totals are summed across them.'),
+        addresses: z
+          .array(pChainAddressParam)
+          .min(1)
+          .max(20)
+          .describe('P-chain addresses, e.g. ["P-flare1…"]. Totals are summed across them.'),
       },
       annotations: readAnnotations,
     },

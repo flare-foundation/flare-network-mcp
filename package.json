@@ -14,6 +14,9 @@
     "build": "tsc",
     "dev": "tsx src/index.ts",
     "dev:http": "tsx src/index.ts --http",
+    "lint:check": "oxlint",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
     "start": "node dist/index.js",
     "start:http": "node dist/index.js --http",
     "typecheck": "tsc --noEmit",
@@ -29,11 +32,15 @@
   "dependencies": {
     "@flarenetwork/flare-wagmi-periphery-package": "^3.9.0",
     "@modelcontextprotocol/sdk": "^1.32.1",
+    "@tanstack/query-core": "5.106.1",
+    "@tanstack/react-query": "5.106.1",
     "viem": "^2.57.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "oxlint": "^1.91.0",
+    "prettier": "^3.9.10",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
   }

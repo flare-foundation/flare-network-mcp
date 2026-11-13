@@ -67,11 +67,21 @@ async function describeDelegate(network: NetworkName, delegate: Address, rewardE
   const candidate = await client.readContract({ ...em, functionName: "getVoterForDelegationAddress", args: [delegate, block] });
   const [delegationAddress, registered] = await Promise.all([
     client.readContract({ ...em, functionName: "getDelegationAddressOf", args: [candidate] }),
-    client.readContract({ address: voterRegistry, abi: iVoterRegistryAbi, functionName: "isVoterRegistered", args: [candidate, BigInt(rewardEpochId)] }),
+    client.readContract({
+      address: voterRegistry,
+      abi: iVoterRegistryAbi,
+      functionName: "isVoterRegistered",
+      args: [candidate, BigInt(rewardEpochId)],
+    }),
   ]);
   const isProvider = candidate !== zeroAddress && registered && delegationAddress.toLowerCase() === delegate.toLowerCase();
   const feeBips = isProvider
-    ? await client.readContract({ address: feeContract, abi: iWNatDelegationFeeAbi, functionName: "getVoterCurrentFeePercentage", args: [candidate] })
+    ? await client.readContract({
+        address: feeContract,
+        abi: iWNatDelegationFeeAbi,
+        functionName: "getVoterCurrentFeePercentage",
+        args: [candidate],
+      })
     : undefined;
   return {
     name: names.get(delegate.toLowerCase())?.name ?? null,
@@ -180,12 +190,41 @@ export function registerDelegationTools(server: McpServer) {
         wNatContext(cfg.name),
         getProviderNames(cfg.name),
       ]);
-      const voters = await client.readContract({ address: voterRegistry, abi: iVoterRegistryAbi, functionName: "getRegisteredVoters", args: [epochId] });
+      const voters = await client.readContract({
+        address: voterRegistry,
+        abi: iVoterRegistryAbi,
+        functionName: "getRegisteredVoters",
+        args: [epochId],
+      });
       const mc = { multicallAddress: MULTICALL3, allowFailure: false } as const;
       const [delegationAddresses, fees, nodeIds, totalVotePower] = await Promise.all([
-        client.multicall({ ...mc, contracts: voters.map((v) => ({ address: entityManager, abi: iEntityManagerAbi, functionName: "getDelegationAddressOf" as const, args: [v] as const })) }),
-        client.multicall({ ...mc, contracts: voters.map((v) => ({ address: feeContract, abi: iWNatDelegationFeeAbi, functionName: "getVoterCurrentFeePercentage" as const, args: [v] as const })) }),
-        client.multicall({ ...mc, contracts: voters.map((v) => ({ address: entityManager, abi: iEntityManagerAbi, functionName: "getNodeIdsOf" as const, args: [v] as const })) }),
+        client.multicall({
+          ...mc,
+          contracts: voters.map((v) => ({
+            address: entityManager,
+            abi: iEntityManagerAbi,
+            functionName: "getDelegationAddressOf" as const,
+            args: [v] as const,
+          })),
+        }),
+        client.multicall({
+          ...mc,
+          contracts: voters.map((v) => ({
+            address: feeContract,
+            abi: iWNatDelegationFeeAbi,
+            functionName: "getVoterCurrentFeePercentage" as const,
+            args: [v] as const,
+          })),
+        }),
+        client.multicall({
+          ...mc,
+          contracts: voters.map((v) => ({
+            address: entityManager,
+            abi: iEntityManagerAbi,
+            functionName: "getNodeIdsOf" as const,
+            args: [v] as const,
+          })),
+        }),
         client.readContract({ ...wnat, functionName: "totalVotePower" }),
       ]);
       const votePowers = await client.multicall({
@@ -265,9 +304,13 @@ export function registerDelegationTools(server: McpServer) {
         delegationMode: DELEGATION_MODES[Number(mode)] ?? mode,
         delegatedPercent: bipsToPercent(delegatedBips),
         delegations,
-        pChainStakes: stakes ? { ...stakes, total: amount(stakes.total, 18, cfg.chain.nativeCurrency.symbol) } : "PChainStakeMirror is not deployed on this network",
+        pChainStakes: stakes
+          ? { ...stakes, total: amount(stakes.total, 18, cfg.chain.nativeCurrency.symbol) }
+          : "PChainStakeMirror is not deployed on this network",
         currentRewardEpoch: epoch,
-        ...(balance > 0n && delegatedBips === 0n ? { hint: "Wrapped balance is not delegated: delegation_delegate earns FTSO rewards." } : {}),
+        ...(balance > 0n && delegatedBips === 0n
+          ? { hint: "Wrapped balance is not delegated: delegation_delegate earns FTSO rewards." }
+          : {}),
       };
     }),
   );
@@ -289,7 +332,8 @@ export function registerDelegationTools(server: McpServer) {
       if (new Set(tos.map((t) => t.toLowerCase())).size !== tos.length) throw new Error("Each provider may appear only once.");
       const bips = delegations.map((d) => percentToBips(d.percent));
       const totalBips = bips.reduce((a, b) => a + b, 0n);
-      if (bips.some((b) => b === 0n)) throw new Error("Percentages must be greater than 0; use delegation_undelegate_all to remove delegations.");
+      if (bips.some((b) => b === 0n))
+        throw new Error("Percentages must be greater than 0; use delegation_undelegate_all to remove delegations.");
       if (totalBips > 10_000n) throw new Error(`Percentages sum to ${bipsToPercent(totalBips)}; the maximum is 100%.`);
 
       const epoch = await currentRewardEpoch(cfg.name);
@@ -306,7 +350,9 @@ export function registerDelegationTools(server: McpServer) {
         ...providers.flatMap((p, i) =>
           p.voter
             ? []
-            : [`${tos[i]} is not the delegation address of an FTSO data provider registered in reward epoch ${epoch.rewardEpochId}: delegating to it earns no rewards. Use delegation_list_providers.`],
+            : [
+                `${tos[i]} is not the delegation address of an FTSO data provider registered in reward epoch ${epoch.rewardEpochId}: delegating to it earns no rewards. Use delegation_list_providers.`,
+              ],
         ),
         ...(balance === 0n ? [`The sender holds no ${symbol}: wrap first with wnat_wrap.`] : []),
       ];
@@ -333,7 +379,8 @@ export function registerDelegationTools(server: McpServer) {
     "delegation_undelegate_all",
     {
       title: "Delegation: remove all delegations",
-      description: "Remove every FTSO delegation of the sender with WNat.undelegateAll(). Write operation: returns an unsigned tx unless execute=true.",
+      description:
+        "Remove every FTSO delegation of the sender with WNat.undelegateAll(). Write operation: returns an unsigned tx unless execute=true.",
       inputSchema: { network: networkParam, execute: executeParam, from: fromParam },
       annotations: writeAnnotations,
     },
@@ -341,7 +388,9 @@ export function registerDelegationTools(server: McpServer) {
       const cfg = getNetworkConfig(network);
       const { address, wnat } = await wNatContext(cfg.name);
       const sender = getAccount()?.address ?? from;
-      const current = sender ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "delegatesOf", args: [sender] }) : undefined;
+      const current = sender
+        ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "delegatesOf", args: [sender] })
+        : undefined;
       return writeContract({
         network: cfg.name,
         address,
@@ -368,7 +417,10 @@ export function registerDelegationTools(server: McpServer) {
     handler(async ({ network, address }) => {
       const cfg = getNetworkConfig(network);
       const native = cfg.chain.nativeCurrency.symbol;
-      const [{ rewardManager, nextClaimable, epochs }, epoch] = await Promise.all([readRewardStates(cfg.name, address), currentRewardEpoch(cfg.name)]);
+      const [{ rewardManager, nextClaimable, epochs }, epoch] = await Promise.all([
+        readRewardStates(cfg.name, address),
+        currentRewardEpoch(cfg.name),
+      ]);
       const total = epochs.reduce((a, e) => a + e.total, 0n);
       const uninitialised = epochs.flatMap((e) => e.claims.filter((c) => !c.initialised && c.amount > 0n).map(() => e.rewardEpochId));
       return {
@@ -384,7 +436,9 @@ export function registerDelegationTools(server: McpServer) {
           claims: e.claims.map((c) => ({ ...c, amount: amount(c.amount, 18, native) })),
         })),
         ...(uninitialised.length
-          ? { note: `Epochs ${[...new Set(uninitialised)].join(", ")} have uninitialised claims that need Merkle proofs from the published reward distribution; rewards_claim only claims initialised ones.` }
+          ? {
+              note: `Epochs ${[...new Set(uninitialised)].join(", ")} have uninitialised claims that need Merkle proofs from the published reward distribution; rewards_claim only claims initialised ones.`,
+            }
           : {}),
       };
     }),
@@ -433,7 +487,10 @@ export function registerDelegationTools(server: McpServer) {
           epochs: included.map((e) => e.rewardEpochId),
           claimable: amount(claimable, 18, wrap ? `W${native}` : native),
           ...(needsProofs > 0n
-            ? { notClaimed: amount(needsProofs, 18, native), warning: "Some claims are not initialised yet and need Merkle proofs; they are not claimed by this call." }
+            ? {
+                notClaimed: amount(needsProofs, 18, native),
+                warning: "Some claims are not initialised yet and need Merkle proofs; they are not claimed by this call.",
+              }
             : {}),
         },
       });
@@ -447,13 +504,17 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "P-chain stakes and validator delegations of an address as mirrored to the C-chain by PChainStakeMirror (Flare and Coston2): node id, amount and the FTSO voter that registered the node. " +
         "Staking itself happens on the P-chain (Flare Portal or the flare-stake tool); staking rewards show up as MIRROR claims in rewards_get_state.",
-      inputSchema: { network: networkParam, address: addressParam("C-chain address derived from the same key as the P-chain staking address") },
+      inputSchema: {
+        network: networkParam,
+        address: addressParam("C-chain address derived from the same key as the P-chain staking address"),
+      },
       annotations: readAnnotations,
     },
     handler(async ({ network, address }) => {
       const cfg = getNetworkConfig(network);
       const stakes = await readStakes(cfg.name, address);
-      if (!stakes) throw new Error(`PChainStakeMirror is not registered on ${cfg.name}; P-chain staking is available on flare and coston2.`);
+      if (!stakes)
+        throw new Error(`PChainStakeMirror is not registered on ${cfg.name}; P-chain staking is available on flare and coston2.`);
       return { network: cfg.name, address, ...stakes, total: amount(stakes.total, 18, cfg.chain.nativeCurrency.symbol) };
     }),
   );

@@ -47,7 +47,11 @@ async function loadPeripheryAbis(): Promise<Abi[]> {
   const dir = dirname(require.resolve("@flarenetwork/flare-wagmi-periphery-package/contracts/coston2/IFdcHub"));
   const files = readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "index.js");
   const modules = await Promise.all(files.map((f) => import(pathToFileURL(join(dir, f)).href) as Promise<Record<string, unknown>>));
-  return modules.flatMap((m) => Object.entries(m).filter(([k, v]) => k.endsWith("Abi") && Array.isArray(v)).map(([, v]) => v as Abi));
+  return modules.flatMap((m) =>
+    Object.entries(m)
+      .filter(([k, v]) => k.endsWith("Abi") && Array.isArray(v))
+      .map(([, v]) => v as Abi),
+  );
 }
 
 /** Indexes events by topic0 and functions/errors by selector. Standard ERC-20/721 come first so Transfer/Approval decode as tokens. */
@@ -149,12 +153,22 @@ export async function decodeCalldata(data: Hex) {
     try {
       const fn = parseAbiItem(`function ${sig}`) as AbiFunction;
       const decoded = decodeFunctionData({ abi: [fn], data });
-      return { selector, functionName: decoded.functionName, signature: sig, args: namedArgs(fn.inputs, decoded.args), source: "openchain signature database (unverified guess)" };
+      return {
+        selector,
+        functionName: decoded.functionName,
+        signature: sig,
+        args: namedArgs(fn.inputs, decoded.args),
+        source: "openchain signature database (unverified guess)",
+      };
     } catch {
       // signature does not fit the calldata
     }
   }
-  return { selector, functionName: null, note: "Unknown selector (not in the Flare periphery or ERC-20/721 ABIs, nor the public signature database)." };
+  return {
+    selector,
+    functionName: null,
+    note: "Unknown selector (not in the Flare periphery or ERC-20/721 ABIs, nor the public signature database).",
+  };
 }
 
 /** Decodes revert data: Error(string), Panic(uint256), a known custom error, or a custom error from the public signature database. */
@@ -174,7 +188,12 @@ export async function decodeRevertData(data: Hex) {
     try {
       const item = parseAbiItem(`error ${sig}`) as AbiError;
       const decoded = decodeErrorResult({ abi: [item], data });
-      return { errorName: decoded.errorName, signature: sig, args: namedArgs(item.inputs, decoded.args), source: "openchain signature database (unverified guess)" };
+      return {
+        errorName: decoded.errorName,
+        signature: sig,
+        args: namedArgs(item.inputs, decoded.args),
+        source: "openchain signature database (unverified guess)",
+      };
     } catch {
       // signature does not fit
     }
@@ -202,7 +221,9 @@ export async function contractNames(network: NetworkName): Promise<Map<string, s
 }
 
 export const labelAddress = (names: Map<string, string>, address: Address | null | undefined) =>
-  address ? { address: getAddress(address), ...(names.get(address.toLowerCase()) ? { contract: names.get(address.toLowerCase()) } : {}) } : null;
+  address
+    ? { address: getAddress(address), ...(names.get(address.toLowerCase()) ? { contract: names.get(address.toLowerCase()) } : {}) }
+    : null;
 
 // ------------------------------------------------------------------ block references
 
@@ -241,7 +262,10 @@ export function tokenInfo(network: NetworkName, address: Address) {
     hit = Promise.all([
       client.readContract({ address, abi: erc20Abi, functionName: "symbol" }),
       client.readContract({ address, abi: erc20Abi, functionName: "decimals" }),
-    ]).then(([symbol, decimals]) => ({ symbol, decimals }), () => null);
+    ]).then(
+      ([symbol, decimals]) => ({ symbol, decimals }),
+      () => null,
+    );
     tokenCache.set(key, hit);
   }
   return hit;

@@ -1,0 +1,8 @@
+dist
+node_modules
+.pnpm-store
+pnpm-lock.yaml
+helm
+*.md
+renovate.json5
+pnpm-workspace.yaml

@@ -62,7 +62,9 @@ export async function prepareRequest(
   if (!res.ok) throw new Error(`Verifier ${url} returned ${res.status}: ${text.slice(0, 500)}`);
   const json = JSON.parse(text) as { status: string; abiEncodedRequest?: Hex };
   if (json.status !== "VALID" || !json.abiEncodedRequest) {
-    throw new Error(`Verifier rejected the request (status ${json.status}). Check the transaction id/parameters and that the transaction is confirmed.`);
+    throw new Error(
+      `Verifier rejected the request (status ${json.status}). Check the transaction id/parameters and that the transaction is confirmed.`,
+    );
   }
   return { url, sourceId, status: json.status, abiEncodedRequest: json.abiEncodedRequest };
 }
@@ -110,7 +112,8 @@ const UTXO_AND_XRPL = ["xrp", "btc", "doge"] as const;
 
 export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo> = {
   XRPPayment: {
-    summary: "A confirmed XRP Ledger payment, with its amount, memo, destination tag and an optional proof owner restricting who may use the proof.",
+    summary:
+      "A confirmed XRP Ledger payment, with its amount, memo, destination tag and an optional proof owner restricting who may use the proof.",
     sources: ["xrp"],
     prepareWith: "fdc_prepare_request",
     exampleRequestBody: { transactionId: "0x<64 hex XRPL tx hash>", proofOwner: "0x0000000000000000000000000000000000000000" },
@@ -135,7 +138,8 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
     usedFor: "FAssets redemption defaults when an agent did not pay (fassets_redemption_payment_default).",
   },
   Payment: {
-    summary: "A confirmed payment on a UTXO chain or the XRPL, with sender, receiver, spent/received amounts and the standard payment reference.",
+    summary:
+      "A confirmed payment on a UTXO chain or the XRPL, with sender, receiver, spent/received amounts and the standard payment reference.",
     sources: UTXO_AND_XRPL,
     prepareWith: "fdc_prepare_request",
     exampleRequestBody: { transactionId: "0x<tx hash>", inUtxo: "0", utxo: "0" },
@@ -158,7 +162,8 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
     usedFor: "FAssets redemption defaults for non-XRPL assets.",
   },
   BalanceDecreasingTransaction: {
-    summary: "A transaction that lowered the balance of an address (e.g. an agent's underlying address), with the spent amount and payment reference.",
+    summary:
+      "A transaction that lowered the balance of an address (e.g. an agent's underlying address), with the spent amount and payment reference.",
     sources: UTXO_AND_XRPL,
     prepareWith: "fdc_prepare_request",
     exampleRequestBody: { transactionId: "0x<tx hash>", sourceAddressIndicator: "0x<keccak of the source address or UTXO index>" },
@@ -181,7 +186,13 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
     summary: "A confirmed EVM transaction with its input data and the requested event logs.",
     sources: ["eth", "flr", "sgb"],
     prepareWith: "fdc_prepare_evm_transaction",
-    exampleRequestBody: { transactionHash: "0x<tx hash>", requiredConfirmations: "1", provideInput: true, listEvents: true, logIndices: [] },
+    exampleRequestBody: {
+      transactionHash: "0x<tx hash>",
+      requiredConfirmations: "1",
+      provideInput: true,
+      listEvents: true,
+      logIndices: [],
+    },
     usedFor: "Acting on Ethereum (or Flare/Songbird) events in a Flare contract.",
   },
   Web2Json: {
@@ -215,10 +226,12 @@ const describeParam = (p: AbiParameter): AbiField => {
 
 /** Request and response fields of an attestation type, read from the FdcVerification.verify<Type> ABI. */
 export function describeAttestationType(attestationType: AttestationType) {
-  const response = proofAbiParam(attestationType).components.find((c) => c.name === "data") as AbiParameter & { components: readonly AbiParameter[] };
+  const response = proofAbiParam(attestationType).components.find((c) => c.name === "data") as AbiParameter & {
+    components: readonly AbiParameter[];
+  };
   const part = (name: string) => {
     const p = response.components.find((c) => c.name === name);
-    return p ? describeParam(p).fields ?? [] : [];
+    return p ? (describeParam(p).fields ?? []) : [];
   };
   const info = ATTESTATION_TYPE_INFO[attestationType];
   return {
@@ -249,7 +262,11 @@ export async function getProof(
   const deadline = Date.now() + timeoutSeconds * 1000;
 
   while (!(await isRoundFinalized(network, roundId))) {
-    if (Date.now() > deadline) return { status: "pending" as const, reason: `Round ${roundId} not finalized yet. Retry in a minute (rounds finalize within ~90-180s).` };
+    if (Date.now() > deadline)
+      return {
+        status: "pending" as const,
+        reason: `Round ${roundId} not finalized yet. Retry in a minute (rounds finalize within ~90-180s).`,
+      };
     await sleep(10_000);
   }
 
@@ -274,7 +291,9 @@ export async function getProof(
         return { status: "ready" as const, roundId, proof: { merkleProof: json.proof ?? [], data } };
       }
     } else if (res.status === 400) {
-      throw new Error(`DA Layer rejected the request (400): ${last.slice(0, 300)}. The request was probably not submitted in round ${roundId}, or the request bytes differ.`);
+      throw new Error(
+        `DA Layer rejected the request (400): ${last.slice(0, 300)}. The request was probably not submitted in round ${roundId}, or the request bytes differ.`,
+      );
     }
     await sleep(5_000);
   } while (Date.now() < deadline);

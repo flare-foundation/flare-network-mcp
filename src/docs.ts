@@ -69,7 +69,11 @@ function canonicalUrl(url: URL): string {
   return url.toString();
 }
 
-const tokens = (value: string) => value.toLowerCase().split(/[^a-z0-9]+/).filter((token) => token.length > 1);
+const tokens = (value: string) =>
+  value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length > 1);
 
 export function rankDocs(entries: DocEntry[], query: string, limit: number): DocEntry[] {
   const phrase = query.toLowerCase().trim();

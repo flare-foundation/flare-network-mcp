@@ -30,8 +30,7 @@ function proofArg(functionName: string, proof: unknown) {
   return coerceToAbi(proof, fn.inputs[0] as AbiParameter) as never;
 }
 
-const nativeFeeParam = (description: string) =>
-  decimalAmountParam(`${description} (native FLR/SGB/C2FLR, e.g. "0.5")`).optional();
+const nativeFeeParam = (description: string) => decimalAmountParam(`${description} (native FLR/SGB/C2FLR, e.g. "0.5")`).optional();
 
 async function setup(network: NetworkName | undefined, fasset?: string) {
   const cfg = getNetworkConfig(network);
@@ -78,7 +77,8 @@ export function registerFAssetsWriteTools(server: McpServer) {
     "fassets_mark_unblocked_minting_allowed",
     {
       title: "Mark unblocked minting allowed",
-      description: "After governance released delayed mintings (DirectMintingsUnblocked), reset the executor exclusive window for a delayed minting by XRPL transaction id.",
+      description:
+        "After governance released delayed mintings (DirectMintingsUnblocked), reset the executor exclusive window for a delayed minting by XRPL transaction id.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -90,7 +90,14 @@ export function registerFAssetsWriteTools(server: McpServer) {
     },
     handler(async ({ network, fasset, transactionId, execute, from }) => {
       const { cfg, am } = await setup(network, fasset);
-      return writeContract({ network: cfg.name, ...am, functionName: "markUnblockedDirectMintingAllowed", args: [transactionId], execute, from });
+      return writeContract({
+        network: cfg.name,
+        ...am,
+        functionName: "markUnblockedDirectMintingAllowed",
+        args: [transactionId],
+        execute,
+        from,
+      });
     }),
   );
 
@@ -100,7 +107,8 @@ export function registerFAssetsWriteTools(server: McpServer) {
     "fassets_reserve_minting_tag",
     {
       title: "Reserve minting tag",
-      description: "Reserve the next XRPL destination tag in MintingTagManager (pays the reservation fee in native tokens). The tag's minting recipient defaults to the owner. Returns an unsigned tx unless execute=true.",
+      description:
+        "Reserve the next XRPL destination tag in MintingTagManager (pays the reservation fee in native tokens). The tag's minting recipient defaults to the owner. Returns an unsigned tx unless execute=true.",
       inputSchema: { network: networkParam, fasset: fassetParam, execute: executeParam, from: fromParam },
       annotations: writeAnnotations,
     },
@@ -148,7 +156,8 @@ export function registerFAssetsWriteTools(server: McpServer) {
     "fassets_set_minting_tag_executor",
     {
       title: "Set minting tag executor",
-      description: "Restrict which executor may finalize mintings for a tag (zero address = anyone). Takes effect after a 10-minute cooldown. Tag owner only.",
+      description:
+        "Restrict which executor may finalize mintings for a tag (zero address = anyone). Takes effect after a 10-minute cooldown. Tag owner only.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -254,7 +263,8 @@ export function registerFAssetsWriteTools(server: McpServer) {
           approxUnderlyingToPay: fmt(valueUBA + (valueUBA * info.feeBIPS) / 10000n),
           collateralReservationFee: native(crf),
           executorFee: native(executorFeeWei),
-          nextSteps: "Pay the agent's underlying address with the payment reference from CollateralReserved before the deadline, then fdc_prepare_request (Payment) → fdc_request_attestation → fdc_get_proof → fassets_legacy_execute_minting.",
+          nextSteps:
+            "Pay the agent's underlying address with the payment reference from CollateralReserved before the deadline, then fdc_prepare_request (Payment) → fdc_request_attestation → fdc_get_proof → fassets_legacy_execute_minting.",
         },
       });
     }),
@@ -264,7 +274,8 @@ export function registerFAssetsWriteTools(server: McpServer) {
     "fassets_legacy_execute_minting",
     {
       title: "Execute minting (legacy)",
-      description: "Legacy minting step 2: finalize a collateral reservation with an FDC Payment proof of the underlying payment to the agent (AssetManager.executeMinting).",
+      description:
+        "Legacy minting step 2: finalize a collateral reservation with an FDC Payment proof of the underlying payment to the agent (AssetManager.executeMinting).",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -310,56 +321,61 @@ export function registerFAssetsWriteTools(server: McpServer) {
       },
       annotations: writeAnnotations,
     },
-    handler(async ({ network, fasset, underlyingAddress, lots, amount: amountStr, destinationTag, executor, executorFee, execute, from }) => {
-      if ((lots === undefined) === (amountStr === undefined)) throw new Error("Provide exactly one of lots or amount.");
-      if (destinationTag !== undefined && amountStr === undefined) throw new Error("destinationTag requires amount (redeemWithTag is amount-based).");
-      const { cfg, ctx, client, am, fmt, native } = await setup(network, fasset);
-      const executorFeeWei = executorFee ? parseEther(executorFee) : 0n;
-      if (executorFeeWei > 0n && !executor) throw new Error("executorFee requires an executor address.");
-      const exec = (executor ?? zeroAddress) as Address;
-      const holder = getAccount()?.address ?? from;
+    handler(
+      async ({ network, fasset, underlyingAddress, lots, amount: amountStr, destinationTag, executor, executorFee, execute, from }) => {
+        if ((lots === undefined) === (amountStr === undefined)) throw new Error("Provide exactly one of lots or amount.");
+        if (destinationTag !== undefined && amountStr === undefined)
+          throw new Error("destinationTag requires amount (redeemWithTag is amount-based).");
+        const { cfg, ctx, client, am, fmt, native } = await setup(network, fasset);
+        const executorFeeWei = executorFee ? parseEther(executorFee) : 0n;
+        if (executorFeeWei > 0n && !executor) throw new Error("executorFee requires an executor address.");
+        const exec = (executor ?? zeroAddress) as Address;
+        const holder = getAccount()?.address ?? from;
 
-      const [settings, minimum, balance, queue] = await Promise.all([
-        client.readContract({ ...am, functionName: "getSettings" }),
-        client.readContract({ ...am, functionName: "minimumRedeemAmountUBA" }),
-        holder ? client.readContract({ address: ctx.fAsset, abi: iFAssetAbi, functionName: "balanceOf", args: [holder] }) : undefined,
-        readRedemptionCapacity(cfg.name, ctx),
-      ]);
-      const lotSizeUBA = settings.lotSizeAMG * settings.assetMintingGranularityUBA;
-      const redeemUBA = lots !== undefined ? lots * lotSizeUBA : toUBA(amountStr!, ctx);
-      const warnings: string[] = [];
-      if (amountStr !== undefined && redeemUBA < minimum) throw new Error(`Amount is below the minimum redeem amount ${fmt(minimum).formatted}.`);
-      if (balance !== undefined && balance < redeemUBA) warnings.push(`Balance ${fmt(balance).formatted} is less than ${fmt(redeemUBA).formatted}.`);
-      if (redeemUBA > queue.perCallUBA) {
-        warnings.push(
-          `Only ${fmt(queue.perCallUBA).formatted} can be redeemed in one call (first ${queue.maxRedeemedTickets} redemption queue tickets). ` +
-            `The remaining ${fmt(redeemUBA - queue.perCallUBA).formatted} will not be redeemed and stays in your balance.`,
-        );
-      }
+        const [settings, minimum, balance, queue] = await Promise.all([
+          client.readContract({ ...am, functionName: "getSettings" }),
+          client.readContract({ ...am, functionName: "minimumRedeemAmountUBA" }),
+          holder ? client.readContract({ address: ctx.fAsset, abi: iFAssetAbi, functionName: "balanceOf", args: [holder] }) : undefined,
+          readRedemptionCapacity(cfg.name, ctx),
+        ]);
+        const lotSizeUBA = settings.lotSizeAMG * settings.assetMintingGranularityUBA;
+        const redeemUBA = lots !== undefined ? lots * lotSizeUBA : toUBA(amountStr!, ctx);
+        const warnings: string[] = [];
+        if (amountStr !== undefined && redeemUBA < minimum)
+          throw new Error(`Amount is below the minimum redeem amount ${fmt(minimum).formatted}.`);
+        if (balance !== undefined && balance < redeemUBA)
+          warnings.push(`Balance ${fmt(balance).formatted} is less than ${fmt(redeemUBA).formatted}.`);
+        if (redeemUBA > queue.perCallUBA) {
+          warnings.push(
+            `Only ${fmt(queue.perCallUBA).formatted} can be redeemed in one call (first ${queue.maxRedeemedTickets} redemption queue tickets). ` +
+              `The remaining ${fmt(redeemUBA - queue.perCallUBA).formatted} will not be redeemed and stays in your balance.`,
+          );
+        }
 
-      const servedUBA = redeemUBA < queue.perCallUBA ? redeemUBA : queue.perCallUBA;
-      const summary = {
-        redeem: fmt(redeemUBA),
-        redeemableNowFromQueue: fmt(queue.perCallUBA),
-        redemptionFee: bipsToPercent(settings.redemptionFeeBIPS),
-        approxUnderlyingReceived: fmt(servedUBA - (servedUBA * BigInt(settings.redemptionFeeBIPS)) / 10000n),
-        underlyingAddress,
-        destinationTag,
-        executorFee: native(executorFeeWei),
-        warnings,
-      };
-      const common = { network: cfg.name, ...am, value: executorFeeWei, execute, from, summary } as const;
+        const servedUBA = redeemUBA < queue.perCallUBA ? redeemUBA : queue.perCallUBA;
+        const summary = {
+          redeem: fmt(redeemUBA),
+          redeemableNowFromQueue: fmt(queue.perCallUBA),
+          redemptionFee: bipsToPercent(settings.redemptionFeeBIPS),
+          approxUnderlyingReceived: fmt(servedUBA - (servedUBA * BigInt(settings.redemptionFeeBIPS)) / 10000n),
+          underlyingAddress,
+          destinationTag,
+          executorFee: native(executorFeeWei),
+          warnings,
+        };
+        const common = { network: cfg.name, ...am, value: executorFeeWei, execute, from, summary } as const;
 
-      if (destinationTag !== undefined) {
-        const supported = await client.readContract({ ...am, functionName: "redeemWithTagSupported" });
-        if (!supported) throw new Error(`redeemWithTag is not supported for ${ctx.symbol} on ${cfg.name}.`);
-        return writeContract({ ...common, functionName: "redeemWithTag", args: [redeemUBA, underlyingAddress, exec, destinationTag] });
-      }
-      if (lots !== undefined) {
-        return writeContract({ ...common, functionName: "redeem", args: [lots, underlyingAddress, exec] });
-      }
-      return writeContract({ ...common, functionName: "redeemAmount", args: [redeemUBA, underlyingAddress, exec] });
-    }),
+        if (destinationTag !== undefined) {
+          const supported = await client.readContract({ ...am, functionName: "redeemWithTagSupported" });
+          if (!supported) throw new Error(`redeemWithTag is not supported for ${ctx.symbol} on ${cfg.name}.`);
+          return writeContract({ ...common, functionName: "redeemWithTag", args: [redeemUBA, underlyingAddress, exec, destinationTag] });
+        }
+        if (lots !== undefined) {
+          return writeContract({ ...common, functionName: "redeem", args: [lots, underlyingAddress, exec] });
+        }
+        return writeContract({ ...common, functionName: "redeemAmount", args: [redeemUBA, underlyingAddress, exec] });
+      },
+    ),
   );
 
   server.registerTool(

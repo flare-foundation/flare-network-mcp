@@ -19,12 +19,24 @@ function networkVariable(value: string | string[]): NetworkName {
 }
 
 /** One resource template per network-scoped dataset, listed for every network. */
-function perNetwork(server: McpServer, name: string, scheme: string, title: string, description: string, read: (network: NetworkName) => Promise<unknown>) {
+function perNetwork(
+  server: McpServer,
+  name: string,
+  scheme: string,
+  title: string,
+  description: string,
+  read: (network: NetworkName) => Promise<unknown>,
+) {
   server.registerResource(
     name,
     new ResourceTemplate(`${scheme}://{network}`, {
       list: async () => ({
-        resources: NETWORKS.map((network) => ({ uri: `${scheme}://${network}`, name: `${name}-${network}`, title: `${title} (${network})`, mimeType: "application/json" })),
+        resources: NETWORKS.map((network) => ({
+          uri: `${scheme}://${network}`,
+          name: `${name}-${network}`,
+          title: `${title} (${network})`,
+          mimeType: "application/json",
+        })),
       }),
       complete: { network: (value) => NETWORKS.filter((n) => n.startsWith(value)) },
     }),
@@ -43,7 +55,8 @@ export function registerResources(server: McpServer) {
     "networks://index",
     {
       title: "Flare networks",
-      description: "Chain ids, native tokens, C-chain/P-chain RPCs, explorers, DA Layer and FDC verifier URLs of flare, coston2, songbird and coston.",
+      description:
+        "Chain ids, native tokens, C-chain/P-chain RPCs, explorers, DA Layer and FDC verifier URLs of flare, coston2, songbird and coston.",
       mimeType: "application/json",
     },
     async (uri) => json(uri, networkInfo()),
@@ -89,7 +102,12 @@ export function registerResources(server: McpServer) {
     "fdc-attestation-type",
     new ResourceTemplate("fdc://attestation-types/{type}", {
       list: async () => ({
-        resources: ATTESTATION_TYPES.map((type) => ({ uri: `fdc://attestation-types/${type}`, name: `fdc-${type}`, title: `FDC ${type}`, mimeType: "application/json" })),
+        resources: ATTESTATION_TYPES.map((type) => ({
+          uri: `fdc://attestation-types/${type}`,
+          name: `fdc-${type}`,
+          title: `FDC ${type}`,
+          mimeType: "application/json",
+        })),
       }),
       complete: { type: (value) => ATTESTATION_TYPES.filter((t) => t.toLowerCase().startsWith(value.toLowerCase())) },
     }),
@@ -100,7 +118,8 @@ export function registerResources(server: McpServer) {
     },
     async (uri, { type }) => {
       const name = String(type) as AttestationType;
-      if (!ATTESTATION_TYPES.includes(name)) throw new Error(`Unknown attestation type "${name}". Use one of: ${ATTESTATION_TYPES.join(", ")}.`);
+      if (!ATTESTATION_TYPES.includes(name))
+        throw new Error(`Unknown attestation type "${name}". Use one of: ${ATTESTATION_TYPES.join(", ")}.`);
       return json(uri, describeAttestationType(name));
     },
   );

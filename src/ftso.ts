@@ -52,9 +52,7 @@ export async function listFeeds(network: NetworkName) {
     functionName: "getFeedIds",
   });
   // Removed feeds leave a zero id behind at their index.
-  return ids
-    .map((id, index) => ({ index, ...decodeFeedId(id) }))
-    .filter((f) => !/^0x0+$/.test(f.feedId));
+  return ids.map((id, index) => ({ index, ...decodeFeedId(id) })).filter((f) => !/^0x0+$/.test(f.feedId));
 }
 
 /** Throws a helpful error for feed ids that are not configured on the network. */
@@ -89,9 +87,7 @@ export async function readFeeds(network: NetworkName, feedIds: Hex[]) {
     functionName: "getFeedsById",
     args: [feedIds],
     value: fee,
-    ...(fee > 0n
-      ? { account: FEE_SIMULATION_SENDER, stateOverride: [{ address: FEE_SIMULATION_SENDER, balance: fee * 2n }] }
-      : {}),
+    ...(fee > 0n ? { account: FEE_SIMULATION_SENDER, stateOverride: [{ address: FEE_SIMULATION_SENDER, balance: fee * 2n }] } : {}),
   });
   const [values, decimals, timestamp] = result;
   return { ftsoV2: ftso, fee, timestamp, values, decimals };

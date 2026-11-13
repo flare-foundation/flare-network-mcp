@@ -6,7 +6,11 @@ import { createServer } from "./server.js";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
 const flag = (key: string) => /^(1|true|yes)$/i.test(env(key) ?? "");
-const list = (key: string) => env(key)?.split(",").map((s) => s.trim()).filter(Boolean);
+const list = (key: string) =>
+  env(key)
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -56,7 +60,9 @@ export async function startHttpServer() {
   const allowedOrigins = list("MCP_ALLOWED_ORIGINS");
 
   if (flag("MCP_ALLOW_REMOTE_EXECUTE")) {
-    throw new Error("MCP_ALLOW_REMOTE_EXECUTE is refused in HTTP mode. This server does not authenticate callers, so a reachable signer could be spent by anyone.");
+    throw new Error(
+      "MCP_ALLOW_REMOTE_EXECUTE is refused in HTTP mode. This server does not authenticate callers, so a reachable signer could be spent by anyone.",
+    );
   }
 
   const httpServer = createHttpServer(async (req, res) => {
