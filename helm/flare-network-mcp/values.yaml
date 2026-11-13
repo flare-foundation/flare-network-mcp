@@ -1,6 +1,6 @@
 image:
   repository: "placeholder" # set per env in values.<env>.yaml
-  tag: v0.0.0 # bumped by releaser
+  tag: v1.0.0 # set by releaser on each release
 
 replicas: 1
 
@@ -13,13 +13,16 @@ gateway:
   iapEnabled: false # provided by infra
 
 app:
-  port: 3000 # PORT in the Dockerfile; the Service always exposes 80
+  # Port the server listens on inside the pod (passed to it as PORT). Clients never see it:
+  # the Service and the gateway route use port 80.
+  port: 3000
   healthPath: /health
 
-# TODO(mcp-server): size from real usage once the server runs on staging.
+# Idle is about 140Mi and 40 requests took it to 170Mi locally; revisit once staging has real traffic.
 resources:
   limits:
-    memory: 256Mi
+    cpu: 500m
+    memory: 512Mi
   requests:
     cpu: 50m
-    memory: 128Mi
+    memory: 192Mi

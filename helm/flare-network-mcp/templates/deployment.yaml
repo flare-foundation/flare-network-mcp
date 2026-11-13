@@ -15,9 +15,14 @@ spec:
         app.kubernetes.io/name: {{ .Release.Name }}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: {{ .Chart.Name }}
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: Always
           securityContext:
             capabilities:
               drop:
@@ -27,13 +32,17 @@ spec:
             privileged: false
             runAsNonRoot: true
             allowPrivilegeEscalation: false
-            # "node" user from the Dockerfile
-            runAsUser: 1000
-            runAsGroup: 1000
+            runAsUser: 10001
+            runAsGroup: 10001
             readOnlyRootFilesystem: true
           ports:
             - name: http
               containerPort: {{ .Values.app.port }}
+          env:
+            - name: PORT
+              value: {{ .Values.app.port | quote }}
+            - name: MCP_ALLOWED_HOSTS
+              value: {{ join "," .Values.hostnames | quote }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           startupProbe:
