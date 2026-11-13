@@ -1,0 +1,115 @@
+import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { getAccount } from "./clients.js";
+import { DEFAULT_NETWORK } from "./config.js";
+import { createServer } from "./server.js";
+
+const env = (key: string) => process.env[key]?.trim() || undefined;
+const flag = (key: string) => /^(1|true|yes)$/i.test(env(key) ?? "");
+const list = (key: string) => env(key)?.split(",").map((s) => s.trim()).filter(Boolean);
+
+const MAX_BODY_BYTES = 1024 * 1024;
+
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) {
+  res.writeHead(status, { "Content-Type": "application/json", ...headers }).end(JSON.stringify(body));
+}
+
+const rpcError = (res: ServerResponse, status: number, message: string, headers?: Record<string, string>) =>
+  json(res, status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
+
+function readJson(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    req.on("data", (chunk: Buffer) => {
+      total += chunk.length;
+      if (total > MAX_BODY_BYTES) {
+        reject(new Error("Request body too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      } catch {
+        reject(new Error("Invalid JSON body"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+/**
+ * Serves MCP over Streamable HTTP (stateless: a fresh server and transport per request).
+ *
+ * Safety defaults:
+ * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
+ * - Signing is off. Callers get unsigned transactions to sign in their own wallets
+ */
+export async function startHttpServer() {
+  const host = env("HOST") ?? "127.0.0.1";
+  const port = Number(env("PORT") ?? 3000);
+  const path = env("MCP_PATH") ?? "/mcp";
+  const allowedHosts = list("MCP_ALLOWED_HOSTS");
+  const allowedOrigins = list("MCP_ALLOWED_ORIGINS");
+
+  if (flag("MCP_ALLOW_REMOTE_EXECUTE")) {
+    throw new Error("MCP_ALLOW_REMOTE_EXECUTE is refused in HTTP mode. This server does not authenticate callers, so a reachable signer could be spent by anyone.");
+  }
+
+  const httpServer = createHttpServer(async (req, res) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+
+    if (url.pathname === "/health" && req.method === "GET") {
+      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount() });
+      return;
+    }
+    if (url.pathname !== path) {
+      json(res, 404, { error: "Not found" });
+      return;
+    }
+    if (req.method !== "POST") {
+      // Stateless server: no standalone SSE stream (GET) and no sessions to delete (DELETE).
+      rpcError(res, 405, "Method not allowed", { Allow: "POST" });
+      return;
+    }
+
+    let body: unknown;
+    try {
+      body = await readJson(req);
+    } catch (error) {
+      rpcError(res, 400, (error as Error).message);
+      return;
+    }
+
+    const server = createServer();
+    const transport = new StreamableHTTPServerTransport({
+      sessionIdGenerator: undefined,
+      enableJsonResponse: true,
+      ...(allowedHosts || allowedOrigins ? { enableDnsRebindingProtection: true, allowedHosts, allowedOrigins } : {}),
+    });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    try {
+      await server.connect(transport);
+      await transport.handleRequest(req, res, body);
+    } catch (error) {
+      console.error("MCP request failed:", error);
+      if (!res.headersSent) rpcError(res, 500, "Internal server error");
+    }
+  });
+
+  await new Promise<void>((resolve) => httpServer.listen(port, host, resolve));
+  const signer = getAccount();
+  console.error(
+    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, signer ${signer ? signer.address : "none — read/prepare only"})`,
+  );
+
+  const shutdown = () => httpServer.close(() => process.exit(0));
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+}

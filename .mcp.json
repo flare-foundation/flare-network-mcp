@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "flare": {
+      "command": "node",
+      "args": ["--import", "tsx", "src/index.ts"],
+      "env": { "NETWORK": "flare" }
+    }
+  }
+}
