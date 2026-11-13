@@ -40,17 +40,25 @@ export function registerFccTools(server: McpServer) {
       const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
-      const [next, productionMode, [availabilitySeconds, challengeSeconds], defaultFee, platforms, keyTypes, [cosigners, cosignersThreshold], [, , activeMachines]] =
-        await Promise.all([
-          client.readContract({ ...tm, functionName: "nextPublicExtensionId" }),
-          client.readContract({ ...tm, functionName: "productionMode" }),
-          client.readContract({ ...tm, functionName: "getSettings" }),
-          client.readContract({ ...tm, functionName: "getDefaultFee" }),
-          client.readContract({ ...tm, functionName: "getSystemSupportedPlatforms" }),
-          client.readContract({ ...tm, functionName: "getSystemSupportedKeyTypes" }),
-          client.readContract({ ...tm, functionName: "getCosigners" }),
-          client.readContract({ ...tm, functionName: "getAllActiveTeeMachines", args: [0n, 0n] }),
-        ]);
+      const [
+        next,
+        productionMode,
+        [availabilitySeconds, challengeSeconds],
+        defaultFee,
+        platforms,
+        keyTypes,
+        [cosigners, cosignersThreshold],
+        [, , activeMachines],
+      ] = await Promise.all([
+        client.readContract({ ...tm, functionName: "nextPublicExtensionId" }),
+        client.readContract({ ...tm, functionName: "productionMode" }),
+        client.readContract({ ...tm, functionName: "getSettings" }),
+        client.readContract({ ...tm, functionName: "getDefaultFee" }),
+        client.readContract({ ...tm, functionName: "getSystemSupportedPlatforms" }),
+        client.readContract({ ...tm, functionName: "getSystemSupportedKeyTypes" }),
+        client.readContract({ ...tm, functionName: "getCosigners" }),
+        client.readContract({ ...tm, functionName: "getAllActiveTeeMachines", args: [0n, 0n] }),
+      ]);
       return {
         network: cfg.name,
         flareTeeManager: tm.address,
@@ -104,12 +112,19 @@ export function registerFccTools(server: McpServer) {
             client.readContract({ ...tm, functionName: "getActiveTeeMachines", args: [extensionId] }),
             client.readContract({ ...tm, functionName: "getSupportedCodeHashes", args: [extensionId] }),
           ]);
-          return { extensionId, owner: extOwner, instructionsSender: sender, activeTeeMachines: teeIds.length, supportedCodeHashes: codeHashes.length };
+          return {
+            extensionId,
+            owner: extOwner,
+            instructionsSender: sender,
+            activeTeeMachines: teeIds.length,
+            supportedCodeHashes: codeHashes.length,
+          };
         }),
       );
       const extensions = owner ? rows.filter((r) => r.owner.toLowerCase() === owner.toLowerCase()) : rows;
       const last = ids.at(-1);
-      const nextFromId = last === undefined ? null : ascending ? (last + 1n < next ? last + 1n : null) : last > FIRST_PUBLIC_EXTENSION_ID ? last - 1n : null;
+      const nextFromId =
+        last === undefined ? null : ascending ? (last + 1n < next ? last + 1n : null) : last > FIRST_PUBLIC_EXTENSION_ID ? last - 1n : null;
       return { network: cfg.name, scanned: ids.length, totalPublicExtensions: next - FIRST_PUBLIC_EXTENSION_ID, extensions, nextFromId };
     }),
   );
@@ -130,22 +145,36 @@ export function registerFccTools(server: McpServer) {
       const tm = await teeManager(cfg.name);
       const next = await client.readContract({ ...tm, functionName: "nextPublicExtensionId" });
       if (extensionId >= next) throw new Error(`Extension ${extensionId} does not exist yet on ${cfg.name} (next id is ${next}).`);
-      const [owner, operator, sender, stateVerifier, [teeIds, urls], codeHashes, [signers, signersThreshold, safe], paused, allMachineOwnersAllowed] =
-        await Promise.all([
-          client.readContract({ ...tm, functionName: "getExtensionOwner", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getExtensionOperator", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getTeeExtensionInstructionsSender", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getTeeExtensionStateVerifier", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getActiveTeeMachines", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getSupportedCodeHashes", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "getLatestTeeGovernance", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "isExtensionEmergencyPaused", args: [extensionId] }),
-          client.readContract({ ...tm, functionName: "allTeeMachineOwnersAllowed", args: [extensionId] }),
-        ]);
+      const [
+        owner,
+        operator,
+        sender,
+        stateVerifier,
+        [teeIds, urls],
+        codeHashes,
+        [signers, signersThreshold, safe],
+        paused,
+        allMachineOwnersAllowed,
+      ] = await Promise.all([
+        client.readContract({ ...tm, functionName: "getExtensionOwner", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getExtensionOperator", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getTeeExtensionInstructionsSender", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getTeeExtensionStateVerifier", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getActiveTeeMachines", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getSupportedCodeHashes", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "getLatestTeeGovernance", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "isExtensionEmergencyPaused", args: [extensionId] }),
+        client.readContract({ ...tm, functionName: "allTeeMachineOwnersAllowed", args: [extensionId] }),
+      ]);
       const codeHashInfo = await Promise.all(
         codeHashes.map(async (codeHash) => {
           const [version, platforms] = await client.readContract({ ...tm, functionName: "getCodeHashInfo", args: [extensionId, codeHash] });
-          return { codeHash, version: fromBytes32Name(version), platforms: platforms.map(fromBytes32Name), simulated: codeHash.startsWith("0x194844cf") };
+          return {
+            codeHash,
+            version: fromBytes32Name(version),
+            platforms: platforms.map(fromBytes32Name),
+            simulated: codeHash.startsWith("0x194844cf"),
+          };
         }),
       );
       return {
@@ -161,7 +190,9 @@ export function registerFccTools(server: McpServer) {
         governance: { signers, threshold: signersThreshold, safe },
         allTeeMachineOwnersAllowed: allMachineOwnersAllowed,
         ...(teeIds.length === 0
-          ? { note: "No machine is in PRODUCTION for this extension, so instructions cannot be routed to it (getRandomTeeIds reverts with TooMany)." }
+          ? {
+              note: "No machine is in PRODUCTION for this extension, so instructions cannot be routed to it (getRandomTeeIds reverts with TooMany).",
+            }
           : {}),
       };
     }),
@@ -171,7 +202,8 @@ export function registerFccTools(server: McpServer) {
     "fcc_list_tee_machines",
     {
       title: "FCC: list TEE machines",
-      description: "Active (PRODUCTION) TEE machines with their proxy URLs, for one extension or across all extensions, including status, extension id and code hash.",
+      description:
+        "Active (PRODUCTION) TEE machines with their proxy URLs, for one extension or across all extensions, including status, extension id and code hash.",
       inputSchema: {
         network: fccNetworkParam,
         extensionId: extensionIdParam.optional(),
@@ -289,7 +321,10 @@ export function registerFccTools(server: McpServer) {
             ...ins,
             results: fetchResult
               ? await Promise.all(
-                  ins.teeMachines.map(async (m) => ({ teeId: m.teeId, ...(await fetchProxy(m.url, `/action/result/${ins.instructionId}`)) })),
+                  ins.teeMachines.map(async (m) => ({
+                    teeId: m.teeId,
+                    ...(await fetchProxy(m.url, `/action/result/${ins.instructionId}`)),
+                  })),
                 )
               : undefined,
           })),

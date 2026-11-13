@@ -6,14 +6,7 @@ import type { FAssetContext } from "./registry.js";
 
 export const AGENT_STATUS = ["NORMAL", "LIQUIDATION", "FULL_LIQUIDATION", "DESTROYING", "DESTROYED"] as const;
 export const COLLATERAL_RESERVATION_STATUS = ["ACTIVE", "SUCCESSFUL", "DEFAULTED", "EXPIRED"] as const;
-export const REDEMPTION_STATUS = [
-  "ACTIVE",
-  "DEFAULTED_UNCONFIRMED",
-  "SUCCESSFUL",
-  "DEFAULTED_FAILED",
-  "BLOCKED",
-  "REJECTED",
-] as const;
+export const REDEMPTION_STATUS = ["ACTIVE", "DEFAULTED_UNCONFIRMED", "SUCCESSFUL", "DEFAULTED_FAILED", "BLOCKED", "REJECTED"] as const;
 export const COLLATERAL_CLASS = ["NONE", "POOL", "VAULT"] as const;
 export const EMERGENCY_PAUSE_LEVEL = ["NONE", "START_OPERATIONS", "FULL", "FULL_AND_TRANSFER"] as const;
 export const DIRECT_MINTING_DELAY_STATE = ["NotDelayed", "Delayed", "Released"] as const;
@@ -121,9 +114,7 @@ export async function readMintingParams(network: NetworkName, ctx: FAssetContext
   const daily = window(dailyLimitUBA, dailyState, DAILY_WINDOW_SECONDS);
   const mintingCapUBA = settings.mintingCapAMG * granularity;
   const capHeadroomUBA =
-    settings.mintingCapAMG === 0n
-      ? undefined
-      : subOrZero(settings.mintingCapAMG, totalSupply / granularity) * granularity;
+    settings.mintingCapAMG === 0n ? undefined : subOrZero(settings.mintingCapAMG, totalSupply / granularity) * granularity;
 
   let maxImmediateMintUBA = min(min(hourly.maxWithoutDelayUBA, daily.maxWithoutDelayUBA), subOrZero(largeThresholdUBA, granularity));
   if (capHeadroomUBA !== undefined) maxImmediateMintUBA = min(maxImmediateMintUBA, capHeadroomUBA);
@@ -207,7 +198,6 @@ export function preflightMint(amountUBA: bigint, p: MintingParams) {
 }
 
 export const isoTime = (ts: bigint) => (ts > 0n ? new Date(Number(ts) * 1000).toISOString() : null);
-
 
 /** Safety cap when walking the redemption queue (pages × page size tickets). */
 const QUEUE_PAGE_SIZE = 100n;

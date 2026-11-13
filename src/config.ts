@@ -30,13 +30,7 @@ const env = (key: string) => process.env[key]?.trim() || undefined;
 const MAINNET_VERIFIER = "https://fdc-verifiers-mainnet.flare.network";
 const TESTNET_VERIFIER = "https://fdc-verifiers-testnet.flare.network";
 
-function build(
-  name: NetworkName,
-  chain: Chain,
-  daLayerUrl: string,
-  pChainUrl: string,
-  testnet: boolean,
-): NetworkConfig {
+function build(name: NetworkName, chain: Chain, daLayerUrl: string, pChainUrl: string, testnet: boolean): NetworkConfig {
   const upper = name.toUpperCase();
   return {
     name,

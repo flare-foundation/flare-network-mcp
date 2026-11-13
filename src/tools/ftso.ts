@@ -31,7 +31,9 @@ const feedsParam = z
   .array(z.string().min(1))
   .min(1)
   .max(50)
-  .describe('Feed names or bytes21 feed ids, e.g. ["FLR/USD", "BTC", "0x015852502f55534400000000000000000000000000"]. A bare symbol means <SYMBOL>/USD.');
+  .describe(
+    'Feed names or bytes21 feed ids, e.g. ["FLR/USD", "BTC", "0x015852502f55534400000000000000000000000000"]. A bare symbol means <SYMBOL>/USD.',
+  );
 
 /** FastUpdates fixed-point formats: SampleSize and Range are 8x120, Precision and Scale are 1x127. */
 const fromFixed = (raw: bigint, fractionBits: number) => Number(raw) / 2 ** fractionBits;
@@ -86,8 +88,8 @@ export function registerFtsoTools(server: McpServer) {
     {
       title: "FTSO: look up a feed",
       description:
-        'Everything about one feed in a single call: bytes21 id, category, whether it is a block-latency feed (and its FastUpdates index), current block-latency value and decimals, ' +
-        "the latest anchor (Scaling) value with turnout, and how to read it from Solidity. Accepts a name (\"FLR/USD\"), bare symbol (\"btc\") or 0x feed id; " +
+        "Everything about one feed in a single call: bytes21 id, category, whether it is a block-latency feed (and its FastUpdates index), current block-latency value and decimals, " +
+        'the latest anchor (Scaling) value with turnout, and how to read it from Solidity. Accepts a name ("FLR/USD"), bare symbol ("btc") or 0x feed id; ' +
         "without a category every category is tried. Unknown names return close matches.",
       inputSchema: {
         network: networkParam,
@@ -275,19 +277,29 @@ export function registerFtsoTools(server: McpServer) {
         getContractAddress(cfg.name, "FastUpdater"),
       ]);
       const im = { address: manager, abi: iFastUpdateIncentiveManagerAbi } as const;
-      const [price, expectedSampleSize, precision, scale, range, duration, sampleIncreaseLimit, rangeIncreaseLimit, updates, submissionWindow] =
-        await Promise.all([
-          client.readContract({ ...im, functionName: "getCurrentSampleSizeIncreasePrice" }),
-          client.readContract({ ...im, functionName: "getExpectedSampleSize" }),
-          client.readContract({ ...im, functionName: "getPrecision" }),
-          client.readContract({ ...im, functionName: "getScale" }),
-          client.readContract({ ...im, functionName: "getRange" }),
-          client.readContract({ ...im, functionName: "getIncentiveDuration" }),
-          client.readContract({ ...im, functionName: "sampleIncreaseLimit" }),
-          client.readContract({ ...im, functionName: "rangeIncreaseLimit" }),
-          client.readContract({ address: updater, abi: iFastUpdaterAbi, functionName: "numberOfUpdates", args: [BigInt(historyBlocks)] }),
-          client.readContract({ address: updater, abi: iFastUpdaterAbi, functionName: "submissionWindow" }),
-        ]);
+      const [
+        price,
+        expectedSampleSize,
+        precision,
+        scale,
+        range,
+        duration,
+        sampleIncreaseLimit,
+        rangeIncreaseLimit,
+        updates,
+        submissionWindow,
+      ] = await Promise.all([
+        client.readContract({ ...im, functionName: "getCurrentSampleSizeIncreasePrice" }),
+        client.readContract({ ...im, functionName: "getExpectedSampleSize" }),
+        client.readContract({ ...im, functionName: "getPrecision" }),
+        client.readContract({ ...im, functionName: "getScale" }),
+        client.readContract({ ...im, functionName: "getRange" }),
+        client.readContract({ ...im, functionName: "getIncentiveDuration" }),
+        client.readContract({ ...im, functionName: "sampleIncreaseLimit" }),
+        client.readContract({ ...im, functionName: "rangeIncreaseLimit" }),
+        client.readContract({ address: updater, abi: iFastUpdaterAbi, functionName: "numberOfUpdates", args: [BigInt(historyBlocks)] }),
+        client.readContract({ address: updater, abi: iFastUpdaterAbi, functionName: "submissionWindow" }),
+      ]);
       return {
         network: cfg.name,
         fastUpdateIncentiveManager: manager,

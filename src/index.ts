@@ -18,5 +18,7 @@ if (useHttp) {
 } else {
   await createServer().connect(new StdioServerTransport());
   const signer = getAccount();
-  console.error(`Flare Network MCP running on stdio (default network ${DEFAULT_NETWORK}, signer ${signer ? signer.address : "none — read/prepare only"})`);
+  console.error(
+    `Flare Network MCP running on stdio (default network ${DEFAULT_NETWORK}, signer ${signer ? signer.address : "none — read/prepare only"})`,
+  );
 }

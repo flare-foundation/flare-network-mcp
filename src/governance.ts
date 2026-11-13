@@ -119,7 +119,10 @@ export function parseProposal(series: ProposalSeries, number: number, path: stri
   const outcomeMatch = outcome ? /^(\w+)(?:\s+on\s+(.+))?$/.exec(outcome) : null;
 
   const brief = /^##\s+(?:1\.\s*)?Brief Description\s*\n([\s\S]*?)(?=^##\s)/m.exec(body + "\n## ")?.[1];
-  const briefDescription = brief?.split(/\n\s*\n/).map((p) => plain(p)).find((p) => p.length > 0);
+  const briefDescription = brief
+    ?.split(/\n\s*\n/)
+    .map((p) => plain(p))
+    .find((p) => p.length > 0);
 
   return {
     id: formatId(series, number),
@@ -153,7 +156,13 @@ export async function listProposals(series?: ProposalSeries): Promise<ProposalSu
   const files = (await listProposalFiles()).filter((f) => !series || f.series === series);
   return Promise.all(
     files.map(async (f) => {
-      const { fields: _f, briefDescription: _b, sections: _s, markdown: _m, ...summary } = parseProposal(f.series, f.number, f.path, await fetchDocument(f.path));
+      const {
+        fields: _f,
+        briefDescription: _b,
+        sections: _s,
+        markdown: _m,
+        ...summary
+      } = parseProposal(f.series, f.number, f.path, await fetchDocument(f.path));
       return summary;
     }),
   );

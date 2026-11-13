@@ -27,8 +27,16 @@ export function registerRngTools(server: McpServer) {
       inputSchema: {
         network: networkParam,
         votingRoundId: uintParam("Voting round to read (default: latest)").optional(),
-        min: z.union([z.string(), z.number()]).transform((v) => BigInt(v)).optional().describe("Lower bound of derived integers (inclusive, default 1 when max is set)"),
-        max: z.union([z.string(), z.number()]).transform((v) => BigInt(v)).optional().describe("Upper bound of derived integers (inclusive), e.g. 6 for a die roll"),
+        min: z
+          .union([z.string(), z.number()])
+          .transform((v) => BigInt(v))
+          .optional()
+          .describe("Lower bound of derived integers (inclusive, default 1 when max is set)"),
+        max: z
+          .union([z.string(), z.number()])
+          .transform((v) => BigInt(v))
+          .optional()
+          .describe("Upper bound of derived integers (inclusive), e.g. 6 for a die roll"),
         count: z.number().int().min(1).max(100).optional().describe("How many derived integers (default 1; needs max)"),
       },
       annotations: readAnnotations,
@@ -36,11 +44,19 @@ export function registerRngTools(server: McpServer) {
     handler(async ({ network, votingRoundId, min, max, count }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
-      const [rng, fsm] = await Promise.all([getContractAddress(cfg.name, "RandomNumberV2"), getContractAddress(cfg.name, "FlareSystemsManager")]);
+      const [rng, fsm] = await Promise.all([
+        getContractAddress(cfg.name, "RandomNumberV2"),
+        getContractAddress(cfg.name, "FlareSystemsManager"),
+      ]);
       const [[random, isSecure, timestamp], firstRoundStart, roundDuration] = await Promise.all([
         votingRoundId === undefined
           ? client.readContract({ address: rng, abi: randomNumberV2InterfaceAbi, functionName: "getRandomNumber" })
-          : client.readContract({ address: rng, abi: randomNumberV2InterfaceAbi, functionName: "getRandomNumberHistorical", args: [votingRoundId] }),
+          : client.readContract({
+              address: rng,
+              abi: randomNumberV2InterfaceAbi,
+              functionName: "getRandomNumberHistorical",
+              args: [votingRoundId],
+            }),
         client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "firstVotingRoundStartTs" }),
         client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "votingEpochDurationSeconds" }),
       ]);
@@ -63,7 +79,9 @@ export function registerRngTools(server: McpServer) {
         timestamp,
         time: new Date(Number(timestamp) * 1000).toISOString(),
         ageSeconds: Math.max(0, Math.round(Date.now() / 1000) - Number(timestamp)),
-        ...(derived ? { derived: { ...derived, method: "keccak256(abi.encode(randomNumber, index)) % (max - min + 1) + min, index = 0.." } } : {}),
+        ...(derived
+          ? { derived: { ...derived, method: "keccak256(abi.encode(randomNumber, index)) % (max - min + 1) + min, index = 0.." } }
+          : {}),
         ...(isSecure ? {} : { warning: "Not secure for this round: do not use it for anything with value at stake." }),
       };
     }),

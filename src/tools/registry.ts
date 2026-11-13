@@ -47,7 +47,8 @@ export function registerRegistryTools(server: McpServer) {
     "registry_list_contracts",
     {
       title: "List registered contracts",
-      description: "List all contracts in the FlareContractRegistry with their addresses. Optionally filter by a case-insensitive substring.",
+      description:
+        "List all contracts in the FlareContractRegistry with their addresses. Optionally filter by a case-insensitive substring.",
       inputSchema: {
         network: networkParam,
         filter: z.string().optional().describe('Case-insensitive substring filter, e.g. "fdc" or "asset"'),
@@ -66,7 +67,8 @@ export function registerRegistryTools(server: McpServer) {
     "network_get_info",
     {
       title: "Get network info",
-      description: "Show chain id, C-chain and P-chain RPC, explorer, native token, DA Layer and FDC verifier endpoints for the Flare networks this server supports.",
+      description:
+        "Show chain id, C-chain and P-chain RPC, explorer, native token, DA Layer and FDC verifier endpoints for the Flare networks this server supports.",
       inputSchema: { network: networkParam },
       annotations: { readOnlyHint: true },
     },

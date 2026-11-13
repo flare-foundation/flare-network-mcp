@@ -1,14 +1,4 @@
-import {
-  getAddress,
-  isAddress,
-  sliceHex,
-  toFunctionSelector,
-  zeroAddress,
-  type Abi,
-  type AbiFunction,
-  type Address,
-  type Hex,
-} from "viem";
+import { getAddress, isAddress, sliceHex, toFunctionSelector, zeroAddress, type Abi, type AbiFunction, type Address, type Hex } from "viem";
 import { formatAbiItem } from "viem/utils";
 import { getKnownAbis } from "./chain.js";
 import { getPublicClient } from "./clients.js";
@@ -23,7 +13,9 @@ export async function resolveContract(network: NetworkName, contract: string) {
   const hit = all.find((c) => c.name.toLowerCase() === trimmed.toLowerCase());
   if (!hit) {
     const close = all.filter((c) => c.name.toLowerCase().includes(trimmed.toLowerCase())).map((c) => c.name);
-    throw new Error(`"${contract}" is neither an address nor a registry name on ${network}.${close.length ? ` Did you mean: ${close.slice(0, 10).join(", ")}?` : " Use registry_list_contracts."}`);
+    throw new Error(
+      `"${contract}" is neither an address nor a registry name on ${network}.${close.length ? ` Did you mean: ${close.slice(0, 10).join(", ")}?` : " Use registry_list_contracts."}`,
+    );
   }
   return hit.address;
 }
@@ -49,8 +41,16 @@ export async function readProxySlots(network: NetworkName, address: Address, cod
     Object.values(SLOTS).map((slot) => client.getStorageAt({ address, slot }).catch(() => undefined)),
   );
   const out: { type: string; implementation?: Address; admin?: Address; beacon?: Address } | null = (() => {
-    const i = slotAddress(impl), a = slotAddress(admin), b = slotAddress(beacon);
-    if (i || b) return { type: b ? "eip1967-beacon" : "eip1967", ...(i ? { implementation: i } : {}), ...(a ? { admin: a } : {}), ...(b ? { beacon: b } : {}) };
+    const i = slotAddress(impl),
+      a = slotAddress(admin),
+      b = slotAddress(beacon);
+    if (i || b)
+      return {
+        type: b ? "eip1967-beacon" : "eip1967",
+        ...(i ? { implementation: i } : {}),
+        ...(a ? { admin: a } : {}),
+        ...(b ? { beacon: b } : {}),
+      };
     const minimal = /^0x363d3d373d3d3d363d73([0-9a-f]{40})5af43d82803e903d91602b57fd5bf3$/i.exec(code);
     if (minimal) return { type: "eip1167", implementation: getAddress(`0x${minimal[1]}`) };
     return null;
@@ -95,8 +95,10 @@ export function fetchExplorerContract(network: NetworkName, address: Address): P
           license: j.license_type as string | undefined,
           verifiedAt: j.verified_at as string | undefined,
           proxyType: (j.proxy_type as string) ?? null,
-          implementations: ((j.implementations as { address_hash?: string; address?: string; name?: string }[]) ?? [])
-            .map((i) => ({ address: getAddress((i.address_hash ?? i.address)!), name: i.name ?? null })),
+          implementations: ((j.implementations as { address_hash?: string; address?: string; name?: string }[]) ?? []).map((i) => ({
+            address: getAddress((i.address_hash ?? i.address)!),
+            name: i.name ?? null,
+          })),
         };
       })
       .catch(() => null);
@@ -149,7 +151,9 @@ export async function resolveAbi(network: NetworkName, address: Address, code: H
   const explorer = await fetchExplorerContract(network, address);
   const targets = [
     ...(explorer?.implementations ?? []),
-    ...(implementation && !explorer?.implementations.some((i) => i.address === implementation) ? [{ address: implementation, name: null }] : []),
+    ...(implementation && !explorer?.implementations.some((i) => i.address === implementation)
+      ? [{ address: implementation, name: null }]
+      : []),
   ];
   const parts: { label: string; abi: Abi }[] = [];
   if (explorer?.verified && explorer.abi) parts.push({ label: explorer.name ?? "contract", abi: explorer.abi });

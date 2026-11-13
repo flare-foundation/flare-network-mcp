@@ -34,7 +34,10 @@ import { amount, handler } from "../format.js";
 import { getContractAddress } from "../registry.js";
 import { networkParam, readAnnotations } from "./common.js";
 
-const txHashParam = z.string().regex(/^0x[0-9a-fA-F]{64}$/, "Expected a 0x-prefixed 32-byte transaction hash").transform((v) => v as Hex);
+const txHashParam = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/, "Expected a 0x-prefixed 32-byte transaction hash")
+  .transform((v) => v as Hex);
 const blockParam = z
   .union([z.string(), z.number().int().nonnegative()])
   .optional()
@@ -47,7 +50,10 @@ const explorerUrl = (network: NetworkName, path: string) => {
 
 type DecodedLog = Awaited<ReturnType<typeof formatLog>>;
 
-const ERC20_VALUE_EVENTS = new Set(["Transfer(address from, address to, uint256 value)", "Approval(address owner, address spender, uint256 value)"]);
+const ERC20_VALUE_EVENTS = new Set([
+  "Transfer(address from, address to, uint256 value)",
+  "Approval(address owner, address spender, uint256 value)",
+]);
 
 async function formatLog(network: NetworkName, log: Log, names: Map<string, string>, extra?: AbiEvent[], decode = true) {
   const decoded = decode ? await decodeLog(log, extra) : null;
@@ -65,7 +71,9 @@ async function formatLog(network: NetworkName, log: Log, names: Map<string, stri
       : {
           topics: log.topics,
           data: log.data,
-          ...(decode && log.topics[0] ? await lookupSignatures("event", log.topics[0]).then((g) => (g.length ? { possibleEvent: g } : {})) : {}),
+          ...(decode && log.topics[0]
+            ? await lookupSignatures("event", log.topics[0]).then((g) => (g.length ? { possibleEvent: g } : {}))
+            : {}),
         }),
     ...(token && typeof value === "bigint" ? { amount: amount(value, token.decimals, token.symbol).formatted } : {}),
   };
@@ -79,8 +87,16 @@ async function revertReason(network: NetworkName, tx: Transaction) {
   if (!tx.blockNumber) return null;
   const client = getPublicClient(network);
   const replay = (blockNumber?: bigint) =>
-    client.call({ account: tx.from, to: tx.to ?? undefined, data: tx.input, value: tx.value, gas: tx.gas, ...(blockNumber !== undefined ? { blockNumber } : {}) });
-  const stateMissing = (e: unknown) => e instanceof BaseError && /missing trie node|not available|state.*pruned|header not found/i.test(`${e.details} ${e.message}`);
+    client.call({
+      account: tx.from,
+      to: tx.to ?? undefined,
+      data: tx.input,
+      value: tx.value,
+      gas: tx.gas,
+      ...(blockNumber !== undefined ? { blockNumber } : {}),
+    });
+  const stateMissing = (e: unknown) =>
+    e instanceof BaseError && /missing trie node|not available|state.*pruned|header not found/i.test(`${e.details} ${e.message}`);
 
   let replayedAt: string = `parent block ${tx.blockNumber - 1n}`;
   try {
@@ -91,15 +107,21 @@ async function revertReason(network: NetworkName, tx: Transaction) {
       replayedAt = "latest block (the RPC no longer has the historical state)";
       await replay();
     }
-    return { replayedAt, note: "The replay succeeded, so the revert depended on state that has since changed (or on earlier transactions in the same block)." };
+    return {
+      replayedAt,
+      note: "The replay succeeded, so the revert depended on state that has since changed (or on earlier transactions in the same block).",
+    };
   } catch (error) {
-    const raw = error instanceof BaseError
-      ? (error.walk((e) => typeof (e as { data?: unknown }).data === "string") as { data?: Hex } | null)?.data
-      : undefined;
+    const raw =
+      error instanceof BaseError
+        ? (error.walk((e) => typeof (e as { data?: unknown }).data === "string") as { data?: Hex } | null)?.data
+        : undefined;
     const decoded = raw ? await decodeRevertData(raw) : null;
     const message = decoded?.errorName
       ? `Reverted with ${decoded.errorName}`
-      : error instanceof BaseError ? error.shortMessage : String(error);
+      : error instanceof BaseError
+        ? error.shortMessage
+        : String(error);
     return { message, ...(decoded ? { decoded } : {}), replayedAt, note: "Reason recovered by replaying the call; indicative only." };
   }
 }
@@ -107,7 +129,9 @@ async function revertReason(network: NetworkName, tx: Transaction) {
 async function findTransaction(hash: Hex, network: NetworkName | undefined) {
   const order: NetworkName[] = network ? [network] : [getNetworkConfig().name, ...NETWORKS.filter((n) => n !== getNetworkConfig().name)];
   for (const n of order) {
-    const tx = await getPublicClient(n).getTransaction({ hash }).catch(() => null);
+    const tx = await getPublicClient(n)
+      .getTransaction({ hash })
+      .catch(() => null);
     if (tx) return { network: n, tx };
   }
   const where = network ?? `any network (${order.join(", ")})`;
@@ -139,8 +163,12 @@ export function registerChainTools(server: McpServer) {
         (client.request as (a: { method: string }) => Promise<unknown>)({ method: "eth_syncing" }).catch(() => null),
         client.getGasPrice(),
         latest.number > sample ? client.getBlock({ blockNumber: latest.number - sample }) : null,
-        fsm ? client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "getCurrentVotingEpochId" }).catch(() => null) : null,
-        fsm ? client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "getCurrentRewardEpochId" }).catch(() => null) : null,
+        fsm
+          ? client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "getCurrentVotingEpochId" }).catch(() => null)
+          : null,
+        fsm
+          ? client.readContract({ address: fsm, abi: iFlareSystemsManagerAbi, functionName: "getCurrentRewardEpochId" }).catch(() => null)
+          : null,
       ]);
       const ageSeconds = Math.max(0, Math.round(Date.now() / 1000 - Number(latest.timestamp)));
       const avgBlockTimeSeconds = past ? Number(latest.timestamp - past.timestamp) / Number(sample) : null;
@@ -149,13 +177,15 @@ export function registerChainTools(server: McpServer) {
       return {
         network: cfg.name,
         healthy,
-        ...(healthy ? {} : {
-          issues: [
-            ...(chainIdMatches ? [] : [`RPC chain id ${chainId} does not match ${cfg.name} (${cfg.chain.id}).`]),
-            ...(syncing ? ["Node is syncing."] : []),
-            ...(ageSeconds >= 60 ? [`Latest block is ${ageSeconds}s old.`] : []),
-          ],
-        }),
+        ...(healthy
+          ? {}
+          : {
+              issues: [
+                ...(chainIdMatches ? [] : [`RPC chain id ${chainId} does not match ${cfg.name} (${cfg.chain.id}).`]),
+                ...(syncing ? ["Node is syncing."] : []),
+                ...(ageSeconds >= 60 ? [`Latest block is ${ageSeconds}s old.`] : []),
+              ],
+            }),
         rpcUrl: cfg.rpcUrl,
         rpcLatencyMs: latencyMs,
         chainId,
@@ -268,7 +298,10 @@ export function registerChainTools(server: McpServer) {
       const status = !receipt ? "pending" : receipt.status === "success" ? "success" : "reverted";
       const fee = receipt ? receipt.gasUsed * receipt.effectiveGasPrice : null;
       const logs = receipt ? await Promise.all(receipt.logs.map((l) => formatLog(net, l as Log, names, undefined, decodeLogs))) : [];
-      const input = includeInput || tx.input.length <= 2 + 2 * 256 ? tx.input : `${tx.input.slice(0, 2 + 2 * 256)}… (${(tx.input.length - 2) / 2} bytes; includeInput=true for all)`;
+      const input =
+        includeInput || tx.input.length <= 2 + 2 * 256
+          ? tx.input
+          : `${tx.input.slice(0, 2 + 2 * 256)}… (${(tx.input.length - 2) / 2} bytes; includeInput=true for all)`;
       return {
         network: net,
         hash,
@@ -289,7 +322,9 @@ export function registerChainTools(server: McpServer) {
           limit: tx.gas,
           used: receipt?.gasUsed ?? null,
           effectivePriceGwei: receipt ? formatGwei(receipt.effectiveGasPrice) : null,
-          ...(tx.maxFeePerGas != null ? { maxFeeGwei: formatGwei(tx.maxFeePerGas), maxPriorityFeeGwei: formatGwei(tx.maxPriorityFeePerGas ?? 0n) } : {}),
+          ...(tx.maxFeePerGas != null
+            ? { maxFeeGwei: formatGwei(tx.maxFeePerGas), maxPriorityFeeGwei: formatGwei(tx.maxPriorityFeePerGas ?? 0n) }
+            : {}),
         },
         fee: fee !== null ? amount(fee, native.decimals, native.symbol) : null,
         method,
@@ -307,7 +342,7 @@ export function registerChainTools(server: McpServer) {
       title: "Get logs",
       description:
         "Query event logs (eth_getLogs) by contract address, event and indexed arguments over a block range, decoded against known ABIs. " +
-        "event takes a Solidity signature, e.g. \"Transfer(address indexed from, address indexed to, uint256 value)\", and args filters its indexed parameters. " +
+        'event takes a Solidity signature, e.g. "Transfer(address indexed from, address indexed to, uint256 value)", and args filters its indexed parameters. ' +
         `Public Flare RPCs allow only ${LOGS_CHUNK_BLOCKS} blocks per request, so the range is scanned in chunks (newest first, up to ${LOGS_MAX_BLOCKS} blocks); ` +
         "the most recent `limit` logs are returned. Default range: the last 30 blocks.",
       inputSchema: {
@@ -315,15 +350,18 @@ export function registerChainTools(server: McpServer) {
         address: z
           .union([z.string(), z.array(z.string()).max(20)])
           .optional()
-          .describe("Emitting contract address(es), or a FlareContractRegistry name such as \"AssetManagerFXRP\" or \"FdcHub\""),
-        event: z.string().optional().describe("Event signature, e.g. \"Transfer(address indexed from, address indexed to, uint256 value)\""),
-        args: z.record(z.string(), z.unknown()).optional().describe("Indexed argument filters for event, e.g. {\"to\": \"0x…\"}"),
+          .describe('Emitting contract address(es), or a FlareContractRegistry name such as "AssetManagerFXRP" or "FdcHub"'),
+        event: z.string().optional().describe('Event signature, e.g. "Transfer(address indexed from, address indexed to, uint256 value)"'),
+        args: z.record(z.string(), z.unknown()).optional().describe('Indexed argument filters for event, e.g. {"to": "0x…"}'),
         topics: z
           .array(z.union([z.string(), z.array(z.string()), z.null()]))
           .max(4)
           .optional()
           .describe("Raw topic filters (instead of event/args): [topic0, topic1, …]; null matches anything"),
-        fromBlock: z.union([z.string(), z.number().int().nonnegative()]).optional().describe("Start block (number); default toBlock - blocks + 1"),
+        fromBlock: z
+          .union([z.string(), z.number().int().nonnegative()])
+          .optional()
+          .describe("Start block (number); default toBlock - blocks + 1"),
         toBlock: z.union([z.string(), z.number().int().nonnegative()]).optional().describe("End block (number or latest); default latest"),
         blocks: z.number().int().min(1).optional().describe("Range length when fromBlock is omitted (default 30)"),
         limit: z.number().int().min(1).max(1000).optional().describe("Max logs returned; the most recent are kept (default 100)"),
@@ -337,7 +375,11 @@ export function registerChainTools(server: McpServer) {
 
       // addresses: accept registry names
       const addresses: Address[] | undefined = address
-        ? await Promise.all((Array.isArray(address) ? address : [address]).map(async (a) => (isAddress(a) ? getAddress(a) : getContractAddress(cfg.name, a))))
+        ? await Promise.all(
+            (Array.isArray(address) ? address : [address]).map(async (a) =>
+              isAddress(a) ? getAddress(a) : getContractAddress(cfg.name, a),
+            ),
+          )
         : undefined;
 
       // topics
@@ -391,12 +433,14 @@ export function registerChainTools(server: McpServer) {
           batch.map(([lo, hi]) =>
             client.request({
               method: "eth_getLogs",
-              params: [{
-                fromBlock: `0x${lo.toString(16)}`,
-                toBlock: `0x${hi.toString(16)}`,
-                ...(addresses ? { address: addresses } : {}),
-                ...(topicFilter ? { topics: topicFilter } : {}),
-              }],
+              params: [
+                {
+                  fromBlock: `0x${lo.toString(16)}`,
+                  toBlock: `0x${hi.toString(16)}`,
+                  ...(addresses ? { address: addresses } : {}),
+                  ...(topicFilter ? { topics: topicFilter } : {}),
+                },
+              ],
             }),
           ),
         );
@@ -414,7 +458,9 @@ export function registerChainTools(server: McpServer) {
       const kept = parsed.slice(0, limit);
       const truncated = parsed.length > limit || scannedFrom > from;
       const names = await contractNames(cfg.name);
-      const logs: DecodedLog[] = await Promise.all(kept.map((l) => formatLog(cfg.name, l as unknown as Log, names, eventAbi ? [eventAbi] : undefined, decode)));
+      const logs: DecodedLog[] = await Promise.all(
+        kept.map((l) => formatLog(cfg.name, l as unknown as Log, names, eventAbi ? [eventAbi] : undefined, decode)),
+      );
       logs.reverse(); // chronological
 
       return {
@@ -425,9 +471,10 @@ export function registerChainTools(server: McpServer) {
         count: logs.length,
         ...(truncated
           ? {
-              truncated: scannedFrom > from
-                ? `Reached ${limit} logs; blocks ${from}–${scannedFrom - 1n} were not scanned. Raise limit or narrow the range.`
-                : `Found ${parsed.length} logs; returning the ${limit} most recent. Raise limit or narrow the range.`,
+              truncated:
+                scannedFrom > from
+                  ? `Reached ${limit} logs; blocks ${from}–${scannedFrom - 1n} were not scanned. Raise limit or narrow the range.`
+                  : `Found ${parsed.length} logs; returning the ${limit} most recent. Raise limit or narrow the range.`,
             }
           : {}),
         logs,
