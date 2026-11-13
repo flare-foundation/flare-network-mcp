@@ -1,0 +1,7 @@
+release_type: "helm"
+helm:
+  chart_path: "helm/flare-network-mcp"
+  images:
+    - values_file_path: "values.yaml"
+      image_name: "flare-network-mcp"
+      version_path: ".image.tag"

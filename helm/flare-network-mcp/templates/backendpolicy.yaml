@@ -1,0 +1,17 @@
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  default:
+    {{- with .Values.gateway.securityPolicy }}
+    securityPolicy: {{ . }}
+    {{- end }}
+    {{- if .Values.gateway.iapEnabled }}
+    iap:
+      enabled: true
+    {{- end }}
+  targetRef:
+    group: ""
+    kind: Service
+    name: {{ .Release.Name }}

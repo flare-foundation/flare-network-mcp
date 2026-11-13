@@ -1,0 +1,25 @@
+image:
+  repository: "placeholder" # set per env in values.<env>.yaml
+  tag: v0.0.0 # bumped by releaser
+
+replicas: 1
+
+hostnames:
+  - "" # provided by infra
+
+gateway:
+  name: gateway-external # provided by infra
+  securityPolicy: core-cloudflare-only-policy # provided by infra; empty when IAP fronts the service
+  iapEnabled: false # provided by infra
+
+app:
+  port: 3000 # PORT in the Dockerfile; the Service always exposes 80
+  healthPath: /health
+
+# TODO(mcp-server): size from real usage once the server runs on staging.
+resources:
+  limits:
+    memory: 256Mi
+  requests:
+    cpu: 50m
+    memory: 128Mi
