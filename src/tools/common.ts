@@ -5,7 +5,9 @@ import { NETWORKS } from "../config.js";
 export const networkParam = z
   .enum(NETWORKS)
   .optional()
-  .describe("Flare network: flare (mainnet), coston2 (Flare testnet), songbird, coston (Songbird testnet). Defaults to NETWORK or flare (mainnet).");
+  .describe(
+    "Flare network: flare (mainnet), coston2 (Flare testnet), songbird, coston (Songbird testnet). Defaults to NETWORK or flare (mainnet).",
+  );
 
 export const fassetParam = z
   .string()
@@ -15,7 +17,9 @@ export const fassetParam = z
 export const executeParam = z
   .boolean()
   .optional()
-  .describe("If true, sign and broadcast with the configured signer. If false/omitted, return an unsigned transaction with a simulation for review.");
+  .describe(
+    "If true, sign and broadcast with the configured signer. If false/omitted, return an unsigned transaction with a simulation for review.",
+  );
 
 export const addressParam = (description: string) =>
   z

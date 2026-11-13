@@ -51,7 +51,8 @@ export function registerPrompts(server: McpServer) {
     "redeem-fxrp",
     {
       title: "Redeem FXRP for XRP",
-      description: "Check how much FXRP can be redeemed now, redeem it to an XRPL address and follow the redemption requests until agents pay.",
+      description:
+        "Check how much FXRP can be redeemed now, redeem it to an XRPL address and follow the redemption requests until agents pay.",
       argsSchema: {
         network: networkArg,
         address: z.string().optional().describe("Flare address holding the FXRP"),
@@ -82,7 +83,8 @@ export function registerPrompts(server: McpServer) {
     "fdc-attest-web2json",
     {
       title: "Bring Web2 API data on-chain with FDC",
-      description: "Design a Web2Json attestation for a public JSON API: jq filter, ABI struct, request, proof and how a contract verifies it.",
+      description:
+        "Design a Web2Json attestation for a public JSON API: jq filter, ABI struct, request, proof and how a contract verifies it.",
       argsSchema: {
         network: networkArg,
         url: z.string().optional().describe("Public JSON API URL"),

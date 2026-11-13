@@ -13,9 +13,23 @@ export const TEE_STATUS = ["NONE", "INITIALIZED", "PRODUCTION", "SUSPENDED", "PA
 export const RESERVED_OP_TYPE_PREFIX = "F_";
 /** System command names: reusing them under a custom OPType silently drops the instruction. */
 export const RESERVED_OP_COMMANDS = [
-  "TEE_ATTESTATION", "TEE_INFO", "TEE_BACKUP", "KEY_GENERATE", "KEY_INFO", "KEY_PROOF", "KEY_DELETE",
-  "KEY_DIRECT_BACKUP", "KEY_DIRECT_RESTORE", "KEY_DATA_PROVIDER_RESTORE", "INITIALIZE_POLICY", "UPDATE_POLICY",
-  "SET_MACHINE_PATH_LIST", "PAY", "REISSUE", "VRF", "PROVE",
+  "TEE_ATTESTATION",
+  "TEE_INFO",
+  "TEE_BACKUP",
+  "KEY_GENERATE",
+  "KEY_INFO",
+  "KEY_PROOF",
+  "KEY_DELETE",
+  "KEY_DIRECT_BACKUP",
+  "KEY_DIRECT_RESTORE",
+  "KEY_DATA_PROVIDER_RESTORE",
+  "INITIALIZE_POLICY",
+  "UPDATE_POLICY",
+  "SET_MACHINE_PATH_LIST",
+  "PAY",
+  "REISSUE",
+  "VRF",
+  "PROVE",
 ] as const;
 
 export async function teeManager(network: NetworkName) {
@@ -28,7 +42,8 @@ export async function teeManager(network: NetworkName) {
 /** Solidity bytes32("NAME"): UTF-8, right-padded. A 0x-prefixed 32-byte value is passed through. */
 export function toBytes32Name(value: string): Hex {
   if (isHex(value) && value.length === 66) return value;
-  if (new TextEncoder().encode(value).length > 31) throw new Error(`"${value}" is longer than 31 bytes; keep OPType/OPCommand names short.`);
+  if (new TextEncoder().encode(value).length > 31)
+    throw new Error(`"${value}" is longer than 31 bytes; keep OPType/OPCommand names short.`);
   return toHex(value, { size: 32 });
 }
 
@@ -40,9 +55,12 @@ export function fromBytes32Name(value: Hex): string {
 
 export function opNameWarnings(opType: string, opCommand: string): string[] {
   const warnings: string[] = [];
-  if (opType.startsWith(RESERVED_OP_TYPE_PREFIX)) warnings.push(`OPType "${opType}" uses the reserved ${RESERVED_OP_TYPE_PREFIX} prefix for Flare system operations.`);
+  if (opType.startsWith(RESERVED_OP_TYPE_PREFIX))
+    warnings.push(`OPType "${opType}" uses the reserved ${RESERVED_OP_TYPE_PREFIX} prefix for Flare system operations.`);
   if ((RESERVED_OP_COMMANDS as readonly string[]).includes(opCommand) && !opType.startsWith(RESERVED_OP_TYPE_PREFIX)) {
-    warnings.push(`OPCommand "${opCommand}" is a reserved system command name. Under a custom OPType the instruction is never delivered to the extension, with no error.`);
+    warnings.push(
+      `OPCommand "${opCommand}" is a reserved system command name. Under a custom OPType the instruction is never delivered to the extension, with no error.`,
+    );
   }
   return warnings;
 }

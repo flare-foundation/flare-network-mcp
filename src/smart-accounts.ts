@@ -62,7 +62,10 @@ const LEGACY_INSTRUCTIONS: Record<number, string> = {
 
 const UINT80_MAX = 2n ** 80n - 1n;
 
-export function encodeInstruction(name: InstructionName, p: { walletId: number; value: bigint; recipient?: Address; vaultId?: number }): Hex {
+export function encodeInstruction(
+  name: InstructionName,
+  p: { walletId: number; value: bigint; recipient?: Address; vaultId?: number },
+): Hex {
   const def = INSTRUCTIONS[name];
   if (p.value < 0n || p.value > UINT80_MAX) throw new Error("value does not fit in uint80.");
   const bytes = new Uint8Array(32);
@@ -120,7 +123,19 @@ export function encodeUserOp(sender: Address, nonce: bigint, calls: Call[]): Hex
   const callData = encodeFunctionData({ abi: iPersonalAccountAbi, functionName: "executeUserOp", args: [calls] });
   return encodeAbiParameters(
     [PACKED_USER_OPERATION],
-    [{ sender, nonce, initCode: "0x", callData, accountGasLimits: ZERO_BYTES32, preVerificationGas: 0n, gasFees: ZERO_BYTES32, paymasterAndData: "0x", signature: "0x" }],
+    [
+      {
+        sender,
+        nonce,
+        initCode: "0x",
+        callData,
+        accountGasLimits: ZERO_BYTES32,
+        preVerificationGas: 0n,
+        gasFees: ZERO_BYTES32,
+        paymasterAndData: "0x",
+        signature: "0x",
+      },
+    ],
   );
 }
 
@@ -142,7 +157,8 @@ export const encodeFastForwardNonce = (walletId: number, executorFeeUBA: bigint,
 
 export function assertValidNonceIncrease(currentNonce: bigint, newNonce: bigint) {
   if (newNonce <= currentNonce) throw new Error(`newNonce ${newNonce} must be greater than the current nonce ${currentNonce}.`);
-  if (newNonce - currentNonce > 2n ** 32n - 1n) throw new Error(`Nonce jump ${newNonce - currentNonce} exceeds uint32 max (InvalidNonceIncrease).`);
+  if (newNonce - currentNonce > 2n ** 32n - 1n)
+    throw new Error(`Nonce jump ${newNonce - currentNonce} exceeds uint32 max (InvalidNonceIncrease).`);
 }
 
 /** Decodes a 32-byte payment reference or a direct-minting memo. Only structure, no chain reads. */
@@ -155,15 +171,31 @@ export function decodeInstruction(data: Hex) {
     const walletId = Number(hexToBigInt(sliceHex(data, 1, 2)));
     const executorFeeUBA = hexToBigInt(sliceHex(data, 2, 10));
     const body = len > 10 ? sliceHex(data, 10) : "0x";
-    const base = { kind: "memo" as const, opcode: toHex(id, { size: 1 }), description: MEMO_OPCODES[id as keyof typeof MEMO_OPCODES], walletId, executorFeeUBA, length: len };
-    if (id === 0xfe) return { ...base, userOpHash: body, ...(len !== 42 ? { warning: "0xFE memos must be exactly 42 bytes (InvalidMemoData)." } : {}) };
+    const base = {
+      kind: "memo" as const,
+      opcode: toHex(id, { size: 1 }),
+      description: MEMO_OPCODES[id as keyof typeof MEMO_OPCODES],
+      walletId,
+      executorFeeUBA,
+      length: len,
+    };
+    if (id === 0xfe)
+      return { ...base, userOpHash: body, ...(len !== 42 ? { warning: "0xFE memos must be exactly 42 bytes (InvalidMemoData)." } : {}) };
     if (id === 0xe0) return { ...base, targetTxId: body };
     if (id === 0xe1) return { ...base, newNonce: len === 42 ? hexToBigInt(body) : body };
-    if (id === 0xff) return { ...base, userOpData: body, ...(len > XRPL_MEMO_MAX_BYTES ? { warning: `Memo is ${len} bytes; XRPL caps a memo at ${XRPL_MEMO_MAX_BYTES}.` } : {}) };
+    if (id === 0xff)
+      return {
+        ...base,
+        userOpData: body,
+        ...(len > XRPL_MEMO_MAX_BYTES ? { warning: `Memo is ${len} bytes; XRPL caps a memo at ${XRPL_MEMO_MAX_BYTES}.` } : {}),
+      };
     return { ...base, body };
   }
 
-  if (len !== 32) throw new Error(`Payment-reference instructions are 32 bytes; got ${len}. Memo instructions start with 0xFE/0xFF/0xE0/0xE1/0xE2/0xD0/0xD1.`);
+  if (len !== 32)
+    throw new Error(
+      `Payment-reference instructions are 32 bytes; got ${len}. Memo instructions start with 0xFE/0xFF/0xE0/0xE1/0xE2/0xD0/0xD1.`,
+    );
   const walletId = Number(hexToBigInt(sliceHex(data, 1, 2)));
   const value = hexToBigInt(sliceHex(data, 2, 12));
   const entry = Object.entries(INSTRUCTIONS).find(([, d]) => d.id === id);

@@ -75,7 +75,7 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
 ```bash
-npx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
+pnpm dlx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
 ```
 
 You can also edit environment variables in the Inspector sidebar, then reconnect.
@@ -177,6 +177,44 @@ Security defaults:
 - Binds to `127.0.0.1` unless `HOST` is set. The Docker image sets `HOST=0.0.0.0`. Callers are not authenticated.
 - Signing is off in HTTP mode, so remote callers get unsigned transactions to sign in their own wallets.
 - Put TLS in front (reverse proxy or load balancer). Optionally set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` for DNS-rebinding protection.
+
+### Test the staging deployment
+
+Staging runs at `https://mcp.flare.rocks/mcp` behind Google IAP, so it is internal only. A browser login works for `/health`, but an MCP client cannot do that login. It has to send a short-lived JWT signed as a service account that IAP lets through.
+
+Use your devcontainer agent service account, `agent-<name>@flare-network-production.iam.gserviceaccount.com`, where `<name>` is your `@flare.network` login up to the first dot (`jo.doe@flare.network` gives `agent-jo`). IAP access is set by `iap_members` in `terraform/gcp/services/flare_network_mcp/staging/main.tf` in the infra repo, which includes the `devcontainer-agents-nonprod@flare.network` group.
+
+Sign a one-hour token and register the server with Claude Code:
+
+```bash
+SA=agent-<name>@flare-network-production.iam.gserviceaccount.com
+NOW=$(date +%s)
+printf '{"iss":"%s","sub":"%s","aud":"https://mcp.flare.rocks/*","iat":%d,"exp":%d}' "$SA" "$SA" "$NOW" "$((NOW+3600))" > /tmp/mcp-claims.json
+gcloud iam service-accounts sign-jwt --iam-account="$SA" /tmp/mcp-claims.json /tmp/mcp.jwt
+claude mcp add --scope user --transport http flare-staging https://mcp.flare.rocks/mcp --header "Authorization: Bearer $(cat /tmp/mcp.jwt)"
+```
+
+Send the token in the `Authorization` header. Claude Code does not get through IAP with `Proxy-Authorization`, although `curl` does.
+
+Check the connection, then try it in a session (for example, ask for the current Flare chain status):
+
+```bash
+claude mcp list
+```
+
+`flare-staging` should show `Connected`. If it shows `Needs authentication`, test the token against IAP directly:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(cat /tmp/mcp.jwt)" https://mcp.flare.rocks/health
+```
+
+- `200`: IAP accepts the token, so the problem is in the client registration. Remove the server and add it again.
+- Anything else: IAP rejected the token. The service account is not in `iap_members` (or in the agents group), the binding was added in the last few minutes, or the token has expired.
+
+Notes:
+
+- The token lasts one hour. To refresh it, run `claude mcp remove flare-staging` and repeat the commands above.
+- `kubectl port-forward` does not work with an MCP client: the server only accepts requests whose `Host` header is `mcp.flare.rocks`.
 
 ## Write safety
 

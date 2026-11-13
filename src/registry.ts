@@ -89,8 +89,7 @@ export async function getFAsset(network: NetworkName | undefined, symbol = "FXRP
   } catch {
     const all = await listFAssets(cfg.name);
     const underlying = wanted.replace(/^F/, "");
-    ctx = all.find((f) => f.symbol.toUpperCase() === wanted)
-      ?? all.find((f) => f.symbol.toUpperCase().endsWith(underlying));
+    ctx = all.find((f) => f.symbol.toUpperCase() === wanted) ?? all.find((f) => f.symbol.toUpperCase().endsWith(underlying));
   }
   if (!ctx) throw new Error(`FAsset "${symbol}" not found on ${cfg.name}. Use fassets_list to see what is deployed.`);
   fassetCache.set(`${cfg.name}:${wanted}`, ctx);

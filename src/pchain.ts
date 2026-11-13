@@ -88,7 +88,9 @@ export async function getStakingParameters(network: NetworkName) {
 
 export async function getBalanceAndStake(network: NetworkName, addresses: string[]) {
   const [balance, stake] = await Promise.all([
-    pChainCall<{ balance: string; unlocked: string; lockedStakeable: string; lockedNotStakeable: string }>(network, "platform.getBalance", { addresses }),
+    pChainCall<{ balance: string; unlocked: string; lockedStakeable: string; lockedNotStakeable: string }>(network, "platform.getBalance", {
+      addresses,
+    }),
     pChainCall<{ staked: string }>(network, "platform.getStake", { addresses }),
   ]);
   return {

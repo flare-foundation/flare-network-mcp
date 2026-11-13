@@ -1,5 +1,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { decodeFunctionResult, encodeFunctionData, erc20Abi, parseAbi, toFunctionSelector, type Abi, type AbiFunction, type AbiParameter, type Address, type Hex } from "viem";
+import {
+  decodeFunctionResult,
+  encodeFunctionData,
+  erc20Abi,
+  parseAbi,
+  toFunctionSelector,
+  type Abi,
+  type AbiFunction,
+  type AbiParameter,
+  type Address,
+  type Hex,
+} from "viem";
 import { formatAbiItem } from "viem/utils";
 import { z } from "zod";
 import { contractNames, decodeRevertData, lookupSignatures, parseBlockRef } from "../chain.js";
@@ -19,7 +30,12 @@ const contractParam = z
 const ERC165 = parseAbi(["function supportsInterface(bytes4) view returns (bool)"]);
 const INTERFACES = { "ERC-721": "0x80ac58cd", "ERC-1155": "0xd9b67a26", "ERC-2981 (royalties)": "0x2a55205a" } as const;
 
-const params = (ps: readonly AbiParameter[]) => ps.map((p) => formatAbiItem({ type: "function", name: "x", inputs: [p], outputs: [], stateMutability: "view" }, { includeName: true }).slice(2, -1)).join(", ");
+const params = (ps: readonly AbiParameter[]) =>
+  ps
+    .map((p) =>
+      formatAbiItem({ type: "function", name: "x", inputs: [p], outputs: [], stateMutability: "view" }, { includeName: true }).slice(2, -1),
+    )
+    .join(", ");
 
 /** "name(type arg, …) view returns (type out, …)" */
 const describeFunction = (f: AbiFunction) =>
@@ -48,7 +64,10 @@ async function inspectAddress(network: NetworkName, address: Address) {
     const r = await fetch(`${base}/api/v2/addresses/${address}`, { signal: AbortSignal.timeout(10_000) });
     if (!r.ok) return null;
     const j = (await r.json()) as Record<string, unknown>;
-    return { creator: (j.creator_address_hash as string) ?? null, creationTx: (j.creation_transaction_hash ?? j.creation_tx_hash) as string | null };
+    return {
+      creator: (j.creator_address_hash as string) ?? null,
+      creationTx: (j.creation_transaction_hash ?? j.creation_tx_hash) as string | null,
+    };
   } catch {
     return null;
   }
@@ -85,9 +104,21 @@ export function registerContractTools(server: McpServer) {
         contractNames(cfg.name),
       ]);
       const native = cfg.chain.nativeCurrency.symbol;
-      const base = { network: cfg.name, address, registryName: names.get(address.toLowerCase()) ?? null, explorer: explorerUrl, balance: amount(balance, 18, native) };
+      const base = {
+        network: cfg.name,
+        address,
+        registryName: names.get(address.toLowerCase()) ?? null,
+        explorer: explorerUrl,
+        balance: amount(balance, 18, native),
+      };
 
-      if (!code || code === "0x") return { ...base, type: "EOA", nonce, note: "No code at this address: an externally owned account (or a contract not deployed on this network)." };
+      if (!code || code === "0x")
+        return {
+          ...base,
+          type: "EOA",
+          nonce,
+          note: "No code at this address: an externally owned account (or a contract not deployed on this network).",
+        };
       if (code.toLowerCase().startsWith("0xef0100") && code.length === 48) {
         return { ...base, type: "EOA with EIP-7702 delegation", nonce, delegatedTo: `0x${code.slice(8)}` };
       }
@@ -106,21 +137,35 @@ export function registerContractTools(server: McpServer) {
         return `${describeFunction(f)}${origin && explorer?.proxyType === "eip2535" ? ` [${origin}]` : ""}`;
       };
       const isRead = (f: AbiFunction) => f.stateMutability === "view" || f.stateMutability === "pure";
-      const events = abi.filter((x) => x.type === "event").filter((e) => !q || e.name.toLowerCase().includes(q)).map((e) => formatAbiItem(e, { includeName: true }).replace(/^event /, ""));
+      const events = abi
+        .filter((x) => x.type === "event")
+        .filter((e) => !q || e.name.toLowerCase().includes(q))
+        .map((e) => formatAbiItem(e, { includeName: true }).replace(/^event /, ""));
 
       // Token / interface detection
       const [erc20, interfaces] = await Promise.all([
-        Promise.all(["name", "symbol", "decimals", "totalSupply"].map((fn) => client.readContract({ address, abi: erc20Abi, functionName: fn as "name" }).catch(() => undefined))),
+        Promise.all(
+          ["name", "symbol", "decimals", "totalSupply"].map((fn) =>
+            client.readContract({ address, abi: erc20Abi, functionName: fn as "name" }).catch(() => undefined),
+          ),
+        ),
         Promise.all(
           Object.entries(INTERFACES).map(async ([label, id]) =>
-            (await client.readContract({ address, abi: ERC165, functionName: "supportsInterface", args: [id] }).catch(() => false)) ? label : null,
+            (await client.readContract({ address, abi: ERC165, functionName: "supportsInterface", args: [id] }).catch(() => false))
+              ? label
+              : null,
           ),
         ),
       ]);
       const [tokenName, symbol, decimals, totalSupply] = erc20 as [string?, string?, number?, bigint?];
       const token =
         symbol !== undefined && decimals !== undefined
-          ? { name: tokenName, symbol, decimals, ...(totalSupply !== undefined ? { totalSupply: amount(totalSupply, decimals, symbol) } : {}) }
+          ? {
+              name: tokenName,
+              symbol,
+              decimals,
+              ...(totalSupply !== undefined ? { totalSupply: amount(totalSupply, decimals, symbol) } : {}),
+            }
           : undefined;
 
       // State: every no-argument view function
@@ -129,7 +174,8 @@ export function registerContractTools(server: McpServer) {
       if (readState) {
         const getters = fns.filter((f) => isRead(f) && f.inputs.length === 0 && (!q || f.name.toLowerCase().includes(q)));
         const selected = getters.slice(0, maxReads);
-        if (getters.length > selected.length) stateNote = `Read ${selected.length} of ${getters.length} no-argument view functions (raise maxReads for more).`;
+        if (getters.length > selected.length)
+          stateNote = `Read ${selected.length} of ${getters.length} no-argument view functions (raise maxReads for more).`;
         if (selected.length) {
           const results = await client.multicall({
             multicallAddress: MULTICALL3,
@@ -151,7 +197,9 @@ export function registerContractTools(server: McpServer) {
         const implCode = proxy?.implementation ? await client.getCode({ address: proxy.implementation }) : undefined;
         const known = new Set(fns.map((f) => toFunctionSelector(f)));
         const all = [...bytecodeSelectors(implCode ?? code)].filter((s) => !known.has(s));
-        unknownSelectors = await Promise.all(all.slice(0, 40).map(async (selector) => ({ selector, guesses: (await lookupSignatures("function", selector)).slice(0, 3) })));
+        unknownSelectors = await Promise.all(
+          all.slice(0, 40).map(async (selector) => ({ selector, guesses: (await lookupSignatures("function", selector)).slice(0, 3) })),
+        );
         unknownSelectors = unknownSelectors.filter((u) => u.guesses.length);
       }
 
@@ -189,7 +237,13 @@ export function registerContractTools(server: McpServer) {
         events,
         ...(state ? { state } : {}),
         ...(stateNote ? { stateNote } : {}),
-        ...(unknownSelectors?.length ? { unknownSelectors, unknownSelectorsNote: "Selectors in the bytecode not covered above, with unverified guesses from the openchain signature database (PUSH4 constants can also be non-selectors)." } : {}),
+        ...(unknownSelectors?.length
+          ? {
+              unknownSelectors,
+              unknownSelectorsNote:
+                "Selectors in the bytecode not covered above, with unverified guesses from the openchain signature database (PUSH4 constants can also be non-selectors).",
+            }
+          : {}),
         hint: "Use contract_read to call any read function with arguments.",
       };
     }),
@@ -201,13 +255,21 @@ export function registerContractTools(server: McpServer) {
       title: "Contract: read",
       description:
         "Call any function of a contract with eth_call and decode the result. The ABI comes from the block explorer (verified source, including proxy implementations and diamond facets), " +
-        "the Flare periphery ABIs, or a signature you pass (e.g. \"function balanceOf(address) view returns (uint256)\"). " +
+        'the Flare periphery ABIs, or a signature you pass (e.g. "function balanceOf(address) view returns (uint256)"). ' +
         "Non-view functions are only simulated (nothing is sent); pass `from` to set msg.sender.",
       inputSchema: {
         network: networkParam,
         contract: contractParam,
-        function: z.string().min(1).describe('Function name ("balanceOf"), signature ("balanceOf(address)"), or full human-readable ABI ("function balanceOf(address) view returns (uint256)")'),
-        args: z.array(z.unknown()).optional().describe('Arguments in order; integers as strings or numbers, tuples as objects or arrays, e.g. ["0xabc…", "1000"]'),
+        function: z
+          .string()
+          .min(1)
+          .describe(
+            'Function name ("balanceOf"), signature ("balanceOf(address)"), or full human-readable ABI ("function balanceOf(address) view returns (uint256)")',
+          ),
+        args: z
+          .array(z.unknown())
+          .optional()
+          .describe('Arguments in order; integers as strings or numbers, tuples as objects or arrays, e.g. ["0xabc…", "1000"]'),
         from: optionalAddressParam("msg.sender for the call"),
         block: z.union([z.string(), z.number()]).optional().describe("Block number, hash or tag (default latest)"),
       },
@@ -233,7 +295,13 @@ export function registerContractTools(server: McpServer) {
         const name = trimmed.split("(")[0];
         const fns = resolved.abi.filter((x): x is AbiFunction => x.type === "function" && x.name === name);
         candidates = trimmed.includes("(")
-          ? fns.filter((f) => formatAbiItem(f).replace(/^function /, "").replace(/\s.*$/, "").replace(/ \w+(?=[,)])/g, "") === trimmed.replace(/\s+/g, ""))
+          ? fns.filter(
+              (f) =>
+                formatAbiItem(f)
+                  .replace(/^function /, "")
+                  .replace(/\s.*$/, "")
+                  .replace(/ \w+(?=[,)])/g, "") === trimmed.replace(/\s+/g, ""),
+            )
           : fns;
         if (!fns.length) {
           throw new Error(
@@ -244,7 +312,9 @@ export function registerContractTools(server: McpServer) {
       }
       const byArity = candidates.filter((f) => f.inputs.length === args.length);
       if (!byArity.length) {
-        throw new Error(`Expected ${[...new Set(candidates.map((f) => f.inputs.length))].join(" or ")} argument(s): ${candidates.map(describeFunction).join(" | ")}`);
+        throw new Error(
+          `Expected ${[...new Set(candidates.map((f) => f.inputs.length))].join(" or ")} argument(s): ${candidates.map(describeFunction).join(" | ")}`,
+        );
       }
       if (byArity.length > 1) throw new Error(`Ambiguous overload, pass the signature: ${byArity.map(describeFunction).join(" | ")}`);
       const fn = byArity[0];
@@ -265,9 +335,13 @@ export function registerContractTools(server: McpServer) {
           abiSource,
         };
       } catch (error) {
-        const revertData = (error as { walk?: (fn: (e: unknown) => boolean) => { data?: Hex } | null }).walk?.((e) => typeof (e as { data?: unknown }).data === "string")?.data;
+        const revertData = (error as { walk?: (fn: (e: unknown) => boolean) => { data?: Hex } | null }).walk?.(
+          (e) => typeof (e as { data?: unknown }).data === "string",
+        )?.data;
         const decoded = revertData ? await decodeRevertData(revertData) : null;
-        throw new Error(`${describeFunction(fn)} reverted: ${decoded?.errorName ? `${decoded.errorName} ${JSON.stringify(decoded.args ?? {}, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}` : describeError(error)}`);
+        throw new Error(
+          `${describeFunction(fn)} reverted: ${decoded?.errorName ? `${decoded.errorName} ${JSON.stringify(decoded.args ?? {}, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}` : describeError(error)}`,
+        );
       }
     }),
   );

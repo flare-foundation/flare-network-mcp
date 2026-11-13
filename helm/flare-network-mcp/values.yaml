@@ -1,0 +1,27 @@
+image:
+  repository: "placeholder" # set per env in values.<env>.yaml
+  tag: "v1.0.1-rc.1"
+
+replicas: 1
+
+hostnames:
+  - "" # provided by infra
+
+gateway:
+  name: gateway-external # provided by infra
+  securityPolicy: core-cloudflare-only-policy # provided by infra; empty when IAP fronts the service
+  iapEnabled: false # provided by infra
+
+app:
+  # Port the server listens on inside the pod (passed to it as PORT). Clients never see it:
+  # the Service and the gateway route use port 80.
+  port: 3000
+  healthPath: /health
+
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 50m
+    memory: 192Mi

@@ -11,10 +11,7 @@ import { getAccount, getPublicClient, getWalletClient } from "./clients.js";
 import { getNetworkConfig, type NetworkName } from "./config.js";
 import { describeError } from "./format.js";
 
-export interface WriteRequest<
-  abi extends Abi,
-  fn extends ContractFunctionName<abi, "nonpayable" | "payable">,
-> {
+export interface WriteRequest<abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">> {
   network?: NetworkName;
   address: Address;
   abi: abi;
@@ -34,10 +31,9 @@ export interface WriteRequest<
  * so the user can review it; with `execute: true` and a signer configured it signs, broadcasts and
  * waits for the receipt, returning decoded events.
  */
-export async function writeContract<
-  const abi extends Abi,
-  fn extends ContractFunctionName<abi, "nonpayable" | "payable">,
->(req: WriteRequest<abi, fn>) {
+export async function writeContract<const abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">>(
+  req: WriteRequest<abi, fn>,
+) {
   const cfg = getNetworkConfig(req.network);
   const client = getPublicClient(cfg.name);
   const account = getAccount();

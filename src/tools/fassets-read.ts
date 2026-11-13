@@ -72,7 +72,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_list",
     {
       title: "List FAssets",
-      description: "List all FAssets deployed on a network (via AssetManagerController.getAssetManagers), with AssetManager and token addresses, supply and pause state.",
+      description:
+        "List all FAssets deployed on a network (via AssetManagerController.getAssetManagers), with AssetManager and token addresses, supply and pause state.",
       inputSchema: { network: networkParam },
       annotations: readAnnotations,
     },
@@ -141,7 +142,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_settings",
     {
       title: "Get FAsset settings",
-      description: "Full AssetManager getSettings() struct for an FAsset (lot size, decimals, collateral ratios, fees, timings, linked contracts).",
+      description:
+        "Full AssetManager getSettings() struct for an FAsset (lot size, decimals, collateral ratios, fees, timings, linked contracts).",
       inputSchema: { network: networkParam, fasset: fassetParam },
       annotations: readAnnotations,
     },
@@ -235,7 +237,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_agent_info",
     {
       title: "Get agent info",
-      description: "Detailed state of an agent vault (status, collateral, ratios, minted/redeeming amounts, underlying address) plus owner name/description/icon/terms from AgentOwnerRegistry.",
+      description:
+        "Detailed state of an agent vault (status, collateral, ratios, minted/redeeming amounts, underlying address) plus owner name/description/icon/terms from AgentOwnerRegistry.",
       inputSchema: { network: networkParam, fasset: fassetParam, agentVault: addressParam("Agent vault address") },
       annotations: readAnnotations,
     },
@@ -328,8 +331,8 @@ export function registerFAssetsReadTools(server: McpServer) {
         network: networkParam,
         fasset: fassetParam,
         recipient: addressParam("Flare address that will receive the FAssets"),
-        netAmount: decimalAmountParam("Net FAsset amount to receive, e.g. \"10\" (fees are added on top)").optional(),
-        grossAmount: decimalAmountParam("Gross underlying amount you will pay, e.g. \"10.5\" (fees are deducted)").optional(),
+        netAmount: decimalAmountParam('Net FAsset amount to receive, e.g. "10" (fees are added on top)').optional(),
+        grossAmount: decimalAmountParam('Gross underlying amount you will pay, e.g. "10.5" (fees are deducted)').optional(),
         executor: optionalAddressParam("Restrict execution to this executor (uses the 48-byte memo). Omit to let anyone execute."),
       },
       annotations: readAnnotations,
@@ -338,12 +341,16 @@ export function registerFAssetsReadTools(server: McpServer) {
       if (!netAmount === !grossAmount) throw new Error("Provide exactly one of netAmount or grossAmount.");
       const { cfg, ctx, fmt } = await context(network, fasset);
       const p = await readMintingParams(cfg.name, ctx);
-      const split = netAmount ? grossPaymentForNet(toUBA(netAmount, ctx), p) : { grossUBA: toUBA(grossAmount!, ctx), ...splitPayment(toUBA(grossAmount!, ctx), p) };
+      const split = netAmount
+        ? grossPaymentForNet(toUBA(netAmount, ctx), p)
+        : { grossUBA: toUBA(grossAmount!, ctx), ...splitPayment(toUBA(grossAmount!, ctx), p) };
       const preflight = preflightMint(split.grossUBA, p);
       const warnings: string[] = [];
       if (p.mintingPaused) warnings.push("Minting is currently paused.");
-      if (split.belowMinimumFee) warnings.push("Payment is below the minimum minting fee: NOTHING will be minted and the whole payment goes to the fee receiver.");
-      else if (split.executorFeeUBA < p.executorFeeUBA) warnings.push("Payment does not fully cover the executor fee; executors may not finalize it.");
+      if (split.belowMinimumFee)
+        warnings.push("Payment is below the minimum minting fee: NOTHING will be minted and the whole payment goes to the fee receiver.");
+      else if (split.executorFeeUBA < p.executorFeeUBA)
+        warnings.push("Payment does not fully cover the executor fee; executors may not finalize it.");
       if (preflight.outcome === "reverts") warnings.push(preflight.reason!);
       if (cfg.testnet) warnings.push("Testnet: pay from an XRPL Testnet account.");
       return {
@@ -355,7 +362,8 @@ export function registerFAssetsReadTools(server: McpServer) {
           amount: fmt(split.grossUBA),
           amountDrops: split.grossUBA,
           memoData: encodeMintingMemo(recipient, executor),
-          alternative: "Instead of a memo you may use a reserved destination tag (see fassets_reserve_minting_tag / fassets_get_minting_tags).",
+          alternative:
+            "Instead of a memo you may use a reserved destination tag (see fassets_reserve_minting_tag / fassets_get_minting_tags).",
         },
         split: {
           mintingFee: fmt(split.mintingFeeUBA),
@@ -379,7 +387,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_encode_minting_memo",
     {
       title: "Encode minting memo",
-      description: "Encode the XRPL MemoData for minting via the Core Vault: 32-byte (recipient only) or 48-byte (recipient + executor). Pure function, no network calls.",
+      description:
+        "Encode the XRPL MemoData for minting via the Core Vault: 32-byte (recipient only) or 48-byte (recipient + executor). Pure function, no network calls.",
       inputSchema: {
         recipient: addressParam("Flare address that will receive the FAssets"),
         executor: optionalAddressParam("Executor allowed to finalize (48-byte format). Zero address = anyone."),
@@ -388,7 +397,11 @@ export function registerFAssetsReadTools(server: McpServer) {
     },
     handler(async ({ recipient, executor }) => {
       const memo = encodeMintingMemo(recipient, executor);
-      return { memoData: memo, lengthBytes: (memo.length - 2) / 2, format: executor ? "DIRECT_MINTING_EX (48 bytes)" : "DIRECT_MINTING (32 bytes)" };
+      return {
+        memoData: memo,
+        lengthBytes: (memo.length - 2) / 2,
+        format: executor ? "DIRECT_MINTING_EX (48 bytes)" : "DIRECT_MINTING (32 bytes)",
+      };
     }),
   );
 
@@ -396,7 +409,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_minting_status",
     {
       title: "Get minting status",
-      description: "Delay state of a Core Vault minting by XRPL transaction id (NotDelayed / Delayed / Released) and when it may be executed.",
+      description:
+        "Delay state of a Core Vault minting by XRPL transaction id (NotDelayed / Delayed / Released) and when it may be executed.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -406,7 +420,11 @@ export function registerFAssetsReadTools(server: McpServer) {
     },
     handler(async ({ network, fasset, transactionId }) => {
       const { cfg, ctx, client, am } = await context(network, fasset);
-      const [state, allowedAt, startedAt] = await client.readContract({ ...am, functionName: "directMintingDelayState", args: [transactionId] });
+      const [state, allowedAt, startedAt] = await client.readContract({
+        ...am,
+        functionName: "directMintingDelayState",
+        args: [transactionId],
+      });
       return {
         network: cfg.name,
         fasset: ctx.symbol,
@@ -423,7 +441,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_minting_tags",
     {
       title: "Get minting tags",
-      description: "Look up XRPL destination-tag minting tags in MintingTagManager: either a single tag (recipient, allowed executor, owner, pending executor change) or all tags owned by an address. Also returns the current reservation fee.",
+      description:
+        "Look up XRPL destination-tag minting tags in MintingTagManager: either a single tag (recipient, allowed executor, owner, pending executor change) or all tags owned by an address. Also returns the current reservation fee.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -434,7 +453,10 @@ export function registerFAssetsReadTools(server: McpServer) {
     },
     handler(async ({ network, fasset, tagId, owner }) => {
       const { cfg, ctx, client, am } = await context(network, fasset);
-      const tm = { address: await client.readContract({ ...am, functionName: "getMintingTagManager" }), abi: iMintingTagManagerAbi } as const;
+      const tm = {
+        address: await client.readContract({ ...am, functionName: "getMintingTagManager" }),
+        abi: iMintingTagManagerAbi,
+      } as const;
       const [reservationFee, nextAvailableTag] = await Promise.all([
         client.readContract({ ...tm, functionName: "reservationFee" }),
         client.readContract({ ...tm, functionName: "nextAvailableTag" }),
@@ -472,7 +494,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_collateral_reservation",
     {
       title: "Get collateral reservation",
-      description: "Legacy minting: details of a collateral reservation (agent, payment address & reference, amount, fees, deadlines, status). Optionally also quote the collateral reservation fee for a number of lots.",
+      description:
+        "Legacy minting: details of a collateral reservation (agent, payment address & reference, amount, fees, deadlines, status). Optionally also quote the collateral reservation fee for a number of lots.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -509,7 +532,7 @@ export function registerFAssetsReadTools(server: McpServer) {
     {
       title: "Get redemption info",
       description:
-        "Use this to answer \"how much can I redeem (now)?\". Immediate redemption (redeem / redeemAmount / redeemWithTag) is paid by agents from redemption queue tickets, " +
+        'Use this to answer "how much can I redeem (now)?". Immediate redemption (redeem / redeemAmount / redeemWithTag) is paid by agents from redemption queue tickets, ' +
         "so the amount redeemable now is the redemption queue capacity in redeemableNow, NOT the Core Vault balance. One redeem call consumes at most maxRedeemedTickets tickets; " +
         "the rest of a larger request is not redeemed and stays with the redeemer. Core Vault redemption is a separate, slower path with a high minimum and is reported under coreVaultRedemption. " +
         "Pass address to cap redeemableNow by that account's FAsset balance.",
@@ -552,7 +575,9 @@ export function registerFAssetsReadTools(server: McpServer) {
           coreVaultRedemption: {
             lots: viaCoreVaultLots >= cvMinLots ? viaCoreVaultLots : 0n,
             amount: fmt(viaCoreVaultLots >= cvMinLots ? viaCoreVaultLots * lotSizeUBA : 0n),
-            ...(viaCoreVaultLots < cvMinLots ? { note: `Below the Core Vault minimum of ${cvMinLots} lots (${fmt(cvMinimumUBA).formatted}).` } : {}),
+            ...(viaCoreVaultLots < cvMinLots
+              ? { note: `Below the Core Vault minimum of ${cvMinLots} lots (${fmt(cvMinimumUBA).formatted}).` }
+              : {}),
           },
         };
       }
@@ -617,7 +642,8 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_redemption_queue",
     {
       title: "Get redemption queue",
-      description: "Page through the redemption ticket queue (globally or for one agent). Shows which agents will pay out the next redemptions.",
+      description:
+        "Page through the redemption ticket queue (globally or for one agent). Shows which agents will pay out the next redemptions.",
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -645,26 +671,37 @@ export function registerFAssetsReadTools(server: McpServer) {
     "fassets_get_core_vault_info",
     {
       title: "Get Core Vault info",
-      description: "Core Vault parameters for an FAsset: manager contract, available amount, donation tag, transfer/redemption fees, minimum amount left and time extensions.",
+      description:
+        "Core Vault parameters for an FAsset: manager contract, available amount, donation tag, transfer/redemption fees, minimum amount left and time extensions.",
       inputSchema: { network: networkParam, fasset: fassetParam },
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const r = (functionName: string) => client.readContract({ ...am, functionName } as never) as Promise<bigint & string>;
-      const [[immediatelyAvailable, totalAvailable], manager, donationTag, minLeft, transferFee, extension, minRedeemLots, redemptionFee, nativeAddress, paymentAddress] =
-        await Promise.all([
-          client.readContract({ ...am, functionName: "coreVaultAvailableAmount" }),
-          r("getCoreVaultManager"),
-          r("getCoreVaultDonationTag"),
-          r("getCoreVaultMinimumAmountLeftBIPS"),
-          r("getCoreVaultTransferDefaultPenaltyBIPS"),
-          r("getCoreVaultTransferTimeExtensionSeconds"),
-          r("getCoreVaultMinimumRedeemLots"),
-          r("getCoreVaultRedemptionFeeBIPS"),
-          r("getCoreVaultNativeAddress"),
-          r("directMintingPaymentAddress"),
-        ]);
+      const [
+        [immediatelyAvailable, totalAvailable],
+        manager,
+        donationTag,
+        minLeft,
+        transferFee,
+        extension,
+        minRedeemLots,
+        redemptionFee,
+        nativeAddress,
+        paymentAddress,
+      ] = await Promise.all([
+        client.readContract({ ...am, functionName: "coreVaultAvailableAmount" }),
+        r("getCoreVaultManager"),
+        r("getCoreVaultDonationTag"),
+        r("getCoreVaultMinimumAmountLeftBIPS"),
+        r("getCoreVaultTransferDefaultPenaltyBIPS"),
+        r("getCoreVaultTransferTimeExtensionSeconds"),
+        r("getCoreVaultMinimumRedeemLots"),
+        r("getCoreVaultRedemptionFeeBIPS"),
+        r("getCoreVaultNativeAddress"),
+        r("directMintingPaymentAddress"),
+      ]);
       return {
         network: cfg.name,
         fasset: ctx.symbol,

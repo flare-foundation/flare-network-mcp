@@ -81,7 +81,8 @@ export async function getProviderNames(network: NetworkName): Promise<Map<string
   const chainId = getNetworkConfig(network).chain.id;
   const map = new Map<string, ProviderMetadata>();
   for (const p of await providerListCache) {
-    if (p.chainId === chainId) map.set(p.address.toLowerCase(), { name: p.name, description: p.description, url: p.url, logoURI: p.logoURI });
+    if (p.chainId === chainId)
+      map.set(p.address.toLowerCase(), { name: p.name, description: p.description, url: p.url, logoURI: p.logoURI });
   }
   return map;
 }
