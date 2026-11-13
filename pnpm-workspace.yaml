@@ -1,0 +1,12 @@
+minimumReleaseAge: 10080
+# @flarenetwork/flare-wagmi-periphery-package 3.9.0 (ours, published 2026-11-11) needs viem ^2.57.18,
+# and no viem in that range is a week old yet. Remove all three once viem 2.57.19 is, after 2026-11-19.
+minimumReleaseAgeExclude:
+  - '@flarenetwork/flare-wagmi-periphery-package@3.9.0'
+  - 'viem@2.57.19'
+  - 'ox@0.14.65'
+trustPolicy: no-downgrade
+# tsx's bundler; its install script only checks the binary
+allowBuilds:
+  esbuild: false
+packages: []

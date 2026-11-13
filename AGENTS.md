@@ -22,23 +22,23 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas
 - ABIs from `@flarenetwork/flare-wagmi-periphery-package`
-- Package manager in this repo is npm (`package-lock.json`). Use `npm`, not pnpm or yarn
+- Package manager in this repo is pnpm (`pnpm-lock.yaml`), at the version `packageManager` pins in `package.json` (`corepack enable`). Use `pnpm`, not npm or yarn. `pnpm-workspace.yaml` refuses packages published less than a week ago (`minimumReleaseAge`)
 - `tsconfig.json`: `NodeNext`, `strict`, `rootDir` `src`, `outDir` `dist`
 
 ## Commands
 
 ```bash
-npm install
-npm run typecheck     # tsc --noEmit
-npm run build         # tsc → dist/
-npm run dev           # stdio from source (tsx)
-npm run dev:http      # HTTP from source
-npm run inspect       # MCP Inspector against source
+pnpm install
+pnpm run typecheck     # tsc --noEmit
+pnpm run build         # tsc → dist/
+pnpm run dev           # stdio from source (tsx)
+pnpm run dev:http      # HTTP from source
+pnpm run inspect       # MCP Inspector against source
 ```
 
-There is no test runner and no eslint or prettier script yet. `npm run typecheck` is the check to run after TypeScript changes.
+There is no test runner and no eslint or prettier script yet. `pnpm run typecheck` is the check to run after TypeScript changes.
 
-Clients that launch `dist/index.js` need `npm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
+Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
 ## Project structure
 
@@ -68,7 +68,7 @@ Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, a
 5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
 6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
 7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
-8. Run `npm run typecheck`.
+8. Run `pnpm run typecheck`.
 
 Write tools prepare by default. They return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. `execute: true` signs with the configured account and must not broadcast when the simulation fails. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
 
@@ -88,7 +88,7 @@ Write tools prepare by default. They return `to`, `data`, `value`, a human-reada
 
 - `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp`.
 - Signing is off in HTTP mode. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing there.
-- The image builds with `docker build -t flare-mcp .` from the lockfile (`npm ci`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
+- The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
 ## Documentation
 
@@ -120,7 +120,7 @@ Treat signing and XRPL payment construction as critical.
 
 ## agents: infrastructure
 
-- The production image must stay multi-stage, install from `package-lock.json`, and run as a non-root user.
+- The production image must stay multi-stage, install from `pnpm-lock.yaml`, and run as a non-root user.
 - `HEALTHCHECK` must hit `GET /health`.
 - Runtime differences (network, RPC URLs, signer) come from environment variables, not from files copied in at build time.
 - Do not add a database or a persistent volume. The server is stateless. Caches are in-memory.
