@@ -1,11 +1,20 @@
 import { createHash } from "node:crypto";
+import {
+  buildSearchIndex,
+  parseDocSections,
+  rankSections,
+  renderSection,
+  sectionLink,
+  type DocHit,
+  type SearchIndex,
+} from "./docs-search.js";
 
 /**
  * Flare Developer Hub pages, read live from the static site (https://dev.flare.network).
- * llms.txt is the page index; each page is also published as Markdown at the same path plus `.md`.
- * The parsed index is kept in memory and reused while the file's SHA-256 stays the same.
- * Each search revalidates with the site (If-None-Match, plus a content hash when the body is returned).
- * Page bodies are fetched on demand.
+ * llms.txt lists the pages. Search fetches each Markdown page, splits it into sections, and ranks those
+ * sections. The section index is kept until llms.txt changes or it is older than ten minutes.
+ * Each search revalidates llms.txt (If-None-Match, plus a content hash when the body is returned).
+ * Fetching a page always reads the current Markdown, and can return one section.
  */
 
 export const DOCS_ORIGIN = "https://dev.flare.network";
@@ -69,47 +78,6 @@ function canonicalUrl(url: URL): string {
   return url.toString();
 }
 
-const tokens = (value: string) =>
-  value
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter((token) => token.length > 1);
-
-export function rankDocs(entries: DocEntry[], query: string, limit: number): DocEntry[] {
-  const phrase = query.toLowerCase().trim();
-  const queryTokens = tokens(phrase);
-  if (queryTokens.length === 0) return [];
-
-  const phraseInPath = phrase.replace(/\s+/g, "-");
-
-  return entries
-    .map((entry) => {
-      const title = entry.title.toLowerCase();
-      const path = new URL(entry.url).pathname.toLowerCase();
-      const description = entry.description?.toLowerCase() ?? "";
-      const section = entry.section?.toLowerCase() ?? "";
-      let score = 0;
-
-      if (title === phrase) score += 12;
-      else if (title.includes(phrase)) score += 8;
-      if (description.includes(phrase)) score += 3;
-      if (phraseInPath.length > 2 && path.includes(phraseInPath)) score += 4;
-
-      for (const token of queryTokens) {
-        if (title.includes(token)) score += 4;
-        if (path.includes(token)) score += 2;
-        if (description.includes(token)) score += 2;
-        if (section.includes(token)) score += 1;
-      }
-
-      return { entry, score };
-    })
-    .filter((hit) => hit.score > 0)
-    .sort((a, b) => b.score - a.score || a.entry.title.localeCompare(b.entry.title))
-    .slice(0, limit)
-    .map((hit) => hit.entry);
-}
-
 interface IndexCache {
   /** SHA-256 of the llms.txt body. */
   hash: string;
@@ -168,8 +136,16 @@ async function loadDocsIndex(): Promise<DocEntry[]> {
   return indexCache.entries;
 }
 
-export async function searchDocs(query: string, limit = 5): Promise<DocEntry[]> {
-  return rankDocs(await listDocs(), query, limit);
+/** Page URL with no `.md` suffix and no hash. `/index.md` is the site root. */
+export function pageUrl(input: string): string {
+  const url = new URL(input);
+  url.hash = "";
+  url.search = "";
+  url.pathname = url.pathname.replace(/\.md$/i, "");
+  if (url.pathname.endsWith("/index")) url.pathname = url.pathname.slice(0, -"/index".length) || "/";
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, "");
+  if (url.pathname === "") url.pathname = "/";
+  return url.toString();
 }
 
 /**
@@ -194,19 +170,152 @@ export function docsFileUrl(input: string): string {
   return url.toString();
 }
 
-export async function fetchDoc(input: string): Promise<{ url: string; markdown: string }> {
-  const url = docsFileUrl(input);
-  const res = await fetch(url, {
-    headers: { Accept: "text/plain, text/markdown", "User-Agent": "flare-mcp" },
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (res.status === 404) throw new Error(`No docs page at ${url}.`);
-  if (!res.ok) throw new Error(`Docs site returned ${res.status} for ${url}.`);
+const INDEX_TTL_MS = 10 * 60 * 1000;
+const FETCH_CONCURRENCY = 8;
+const FETCH_RETRIES = 5;
 
-  const markdown = await res.text();
-  const type = res.headers.get("content-type") ?? "";
-  if (type.includes("text/html") || markdown.startsWith("<!DOCTYPE") || markdown.startsWith("<html")) {
-    throw new Error(`No Markdown page at ${url}.`);
+interface SectionCache {
+  hash: string;
+  builtAt: number;
+  index: SearchIndex;
+}
+
+let sectionCache: SectionCache | undefined;
+let sectionInFlight: Promise<SearchIndex> | undefined;
+
+const isMarkdownPage = (url: string) => !/\.(ya?ml|json|xml|txt|png|jpe?g|gif|svg|webp)$/i.test(new URL(url).pathname);
+
+async function mapPool<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = Array.from({ length: items.length });
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      out[index] = await fn(items[index], index);
+    }
+  };
+  const workers = Math.min(limit, items.length);
+  if (workers > 0) await Promise.all(Array.from({ length: workers }, () => worker()));
+  return out;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function fetchMarkdown(url: string): Promise<string> {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      headers: { Accept: "text/plain, text/markdown", "User-Agent": "flare-mcp" },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if ((res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) && attempt < FETCH_RETRIES) {
+      await res.body?.cancel()?.catch(() => undefined);
+      const retryAfter = Number(res.headers.get("retry-after"));
+      await sleep(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 8_000) : 500 * 2 ** attempt);
+      continue;
+    }
+    if (res.status === 404) throw new Error(`No docs page at ${url}.`);
+    if (!res.ok) throw new Error(`Docs site returned ${res.status} for ${url}.`);
+
+    const markdown = await res.text();
+    const type = res.headers.get("content-type") ?? "";
+    if (type.includes("text/html") || markdown.startsWith("<!DOCTYPE") || markdown.startsWith("<html")) {
+      throw new Error(`No Markdown page at ${url}.`);
+    }
+    return markdown;
   }
-  return { url, markdown };
+}
+
+async function buildSectionIndex(entries: readonly DocEntry[]): Promise<SearchIndex> {
+  const pages = entries.filter((entry) => isMarkdownPage(entry.url));
+  let failed = 0;
+  const parsed = (
+    await mapPool(pages, FETCH_CONCURRENCY, async (page) => {
+      try {
+        const markdown = await fetchMarkdown(docsFileUrl(page.url));
+        return parseDocSections(markdown, { title: page.title, url: pageUrl(page.url) });
+      } catch {
+        failed += 1;
+        return [];
+      }
+    })
+  ).flat();
+  // A rate limit would otherwise cache a partial index for ten minutes.
+  if (failed > 15 || parsed.length === 0) {
+    throw new Error(`Could not read Flare Developer Hub pages to build the search index (${failed} failed).`);
+  }
+  return buildSearchIndex(parsed);
+}
+
+async function loadSectionIndex(): Promise<SearchIndex> {
+  const entries = await listDocs();
+  const hash = indexCache?.hash ?? "";
+  if (sectionCache && sectionCache.hash === hash && Date.now() - sectionCache.builtAt < INDEX_TTL_MS) return sectionCache.index;
+  try {
+    const index = await buildSectionIndex(entries);
+    sectionCache = { hash, builtAt: Date.now(), index };
+    return index;
+  } catch (error) {
+    if (sectionCache) return sectionCache.index;
+    throw error;
+  }
+}
+
+async function sectionIndex(): Promise<SearchIndex> {
+  if (sectionInFlight) return sectionInFlight;
+  const pending = loadSectionIndex();
+  sectionInFlight = pending;
+  pending.finally(() => {
+    if (sectionInFlight === pending) sectionInFlight = undefined;
+  });
+  return pending;
+}
+
+export async function searchDocs(query: string, limit = 5): Promise<DocHit[]> {
+  return rankSections(await sectionIndex(), query, limit);
+}
+
+export interface FetchedDoc {
+  url: string;
+  markdown: string;
+  section?: string;
+  heading?: string[];
+  words?: number;
+}
+
+function docsTarget(input: string, section?: string): { fileUrl: string; pageUrl: string; section?: string } {
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    throw new Error(`Expected an absolute docs URL, got "${input}".`);
+  }
+  const hash = decodeURIComponent(url.hash.replace(/^#/, ""));
+  return { fileUrl: docsFileUrl(input), pageUrl: pageUrl(docsFileUrl(input)), section: section?.replace(/^#/, "") || hash || undefined };
+}
+
+/** Fetch one page, or one section when `section` or a `#anchor` is set. */
+export async function fetchDoc(input: string, section?: string): Promise<FetchedDoc> {
+  const target = docsTarget(input, section);
+  const markdown = await fetchMarkdown(target.fileUrl);
+  if (!target.section) return { url: target.fileUrl, markdown };
+
+  const title = indexCache?.entries.find((entry) => pageUrl(entry.url) === target.pageUrl)?.title ?? "";
+  const sections = parseDocSections(markdown, { title, url: target.pageUrl });
+  const wanted = target.section.toLowerCase();
+  const found = sections.find((entry) => entry.anchor.toLowerCase() === wanted);
+  if (!found) {
+    const anchors = sections
+      .map((entry) => entry.anchor)
+      .slice(0, 24)
+      .join(", ");
+    throw new Error(`No section "${target.section}" on ${target.pageUrl}.${anchors ? ` Sections include: ${anchors}` : ""}`);
+  }
+  return {
+    url: sectionLink(target.pageUrl, found.anchor),
+    section: found.anchor,
+    heading: found.heading,
+    words: found.words,
+    markdown: renderSection(found),
+  };
 }

@@ -89,8 +89,8 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `pchain_get_balance` | Returns that P-chain address |
 | `governance_list_proposals` | FIP series returns a proposal id |
 | `governance_get_proposal` | Returns that proposal |
-| `docs_search` | A search for `FTSO` returns a page URL |
-| `docs_fetch` | Fetches that page |
+| `docs_search` | A search for `proof-based flow` returns the Smart Accounts overview section `proof-based-flow-payment-reference`, with that anchor in the URL, a heading, a word count, and an excerpt |
+| `docs_fetch` | Fetches that section by anchor and again from the `#anchor` URL. The page URL without a hash returns the whole page, which is longer and has no `section` |
 | `fcc_get_info` | Returns without error on Coston2, the FCC default |
 | `fcc_list_extensions` | Returns an extension id |
 | `fcc_get_extension` | Returns that extension |
@@ -115,6 +115,7 @@ Each of these must return a tool error:
 | `contract_read` `WNat.notAFunction` | `No function` and `notAFunction` |
 | `ftso_lookup_feed` `NOTAFEEDZZZ` | `is not an FTSO feed` |
 | `docs_fetch` `https://example.com` | `Only https://dev.flare.network` |
+| `docs_fetch` overview with section `not-a-real-section` | `No section "not-a-real-section"` |
 | `governance_get_proposal` id `nope` | `Invalid proposal id` |
 | `sa_encode_instruction` `fxrp_transfer` of `1` with no recipient | `fxrp_transfer needs recipient` |
 | `fcc_get_info` with `network: "flare"` | `FCC is not deployed on flare` |
