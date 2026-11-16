@@ -45,7 +45,6 @@ import { coerceToAbi } from "../fdc.js";
 import {
   addressParam,
   decimalAmountParam,
-  executeInput,
   fromParam,
   hexParam,
   networkParam,
@@ -497,18 +496,17 @@ export function registerSmartAccountTools(server: McpServer) {
       title: "Build Smart Accounts executor transaction",
       description:
         "Executor side of a 0xFE custom instruction or 0xE0/0xE1 recovery: AssetManager.executeDirectMintingWithData(XRPPayment proof, data). Mints FXRP to the personal account and atomically runs the user operation " +
-        `(data = userOpData from sa_build_custom_instruction; 0x for recovery memos). value must cover the sum of call values. ${unsignedTxSentence()}`,
+        `(data = userOpData from sa_build_custom_instruction; 0x for recovery memos). value must cover the sum of call values. ${unsignedTxSentence}`,
       inputSchema: {
         network: saNetworkParam,
         proof: proofParam,
         data: hexParam("userOpData (abi.encode(PackedUserOperation)) or 0x"),
         value: decimalAmountParam("Native value to attach = sum of call values (default 0)").optional(),
-        ...executeInput(),
         from: fromParam,
       },
-      annotations: txAnnotations(),
+      annotations: txAnnotations,
     },
-    handler(async ({ network, proof, data, value, execute, from }) => {
+    handler(async ({ network, proof, data, value, from }) => {
       const cfg = getNetworkConfig(network);
       const ctx = await getFAsset(cfg.name, "FXRP");
       // The function plus MasterAccountController memo errors/events, so reverts like InvalidNonce decode by name.
@@ -526,7 +524,6 @@ export function registerSmartAccountTools(server: McpServer) {
         functionName: "executeDirectMintingWithData",
         args: [proofArg, data],
         value: value ? parseUnits(value, 18) : 0n,
-        execute,
         from,
         summary: { assetManager: ctx.assetManager, dataBytes: size(data) },
       });

@@ -1,7 +1,6 @@
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { NETWORKS } from "../config.js";
-import { isReadOnly } from "../mode.js";
 
 export const networkParam = z
   .enum(NETWORKS)
@@ -15,25 +14,9 @@ export const fassetParam = z
   .optional()
   .describe('FAsset symbol, e.g. "FXRP" (default). Use fassets_list to see what is deployed.');
 
-/** Present on stdio transaction builders. Omitted entirely when the server is read-only. */
-export function executeInput(): { execute: z.ZodOptional<z.ZodBoolean> } | Record<string, never> {
-  if (isReadOnly()) return {};
-  return {
-    execute: z
-      .boolean()
-      .optional()
-      .describe(
-        "If true, sign and broadcast with the configured signer. If false or omitted, return an unsigned transaction with a simulation for review.",
-      ),
-  };
-}
-
-/** Closing sentence for a transaction-builder description. Depends on the mode set in createServer. */
-export function unsignedTxSentence(): string {
-  return isReadOnly()
-    ? "Transaction builder: returns an unsigned transaction and an eth_call simulation. This server does not sign or broadcast."
-    : "Transaction builder: returns an unsigned transaction and an eth_call simulation unless execute=true.";
-}
+/** Closing sentence for a transaction-builder description. */
+export const unsignedTxSentence =
+  "Transaction builder: returns an unsigned transaction and an eth_call simulation. This server does not sign or broadcast.";
 
 export const addressParam = (description: string) =>
   z
@@ -66,7 +49,7 @@ export const uintParam = (description: string) =>
     .describe(description);
 
 export const fromParam = optionalAddressParam(
-  "Address to simulate the transaction from when no signer is configured (your wallet address).",
+  "Address to simulate the transaction from (your wallet address).",
 );
 
 export const decimalAmountParam = (description: string) =>
@@ -90,12 +73,7 @@ export const proofParam = z
   })
   .describe("FDC proof object exactly as returned by the fdc_get_proof tool ({ merkleProof, data }).");
 
-export const writeAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: true } as const;
 export const readAnnotations = { readOnlyHint: true, openWorldHint: true } as const;
 
-/** Transaction builders. Read-only servers (HTTP, Nook) cannot broadcast, so the hint is read-only there. */
-export function txAnnotations() {
-  return isReadOnly()
-    ? ({ readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const)
-    : writeAnnotations;
-}
+/** Transaction builders return an unsigned transaction. They do not sign or broadcast. */
+export const txAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;

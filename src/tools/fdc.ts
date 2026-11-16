@@ -21,7 +21,6 @@ import { handler } from "../format.js";
 import { getContractAddress } from "../registry.js";
 import { writeContract } from "../tx.js";
 import {
-  executeInput,
   fromParam,
   hexParam,
   networkParam,
@@ -233,16 +232,15 @@ export function registerFdcTools(server: McpServer) {
     {
       title: "Build FDC attestation-request transaction",
       description:
-        `Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. When the transaction is confirmed, the receipt's voting round id is what fdc_get_proof needs. ${unsignedTxSentence()}`,
+        `Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. When the transaction is confirmed, the receipt's voting round id is what fdc_get_proof needs. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         abiEncodedRequest: hexParam("abiEncodedRequest from fdc_prepare_request"),
-        ...executeInput(),
         from: fromParam,
       },
-      annotations: txAnnotations(),
+      annotations: txAnnotations,
     },
-    handler(async ({ network, abiEncodedRequest, execute, from }) => {
+    handler(async ({ network, abiEncodedRequest, from }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const [hub, feeConfig] = await Promise.all([
@@ -262,14 +260,9 @@ export function registerFdcTools(server: McpServer) {
         functionName: "requestAttestation",
         args: [abiEncodedRequest],
         value: fee,
-        execute,
         from,
         summary: { requestFee: `${formatEther(fee)} ${cfg.chain.nativeCurrency.symbol}` },
       });
-      if ("hash" in result && result.status === "confirmed") {
-        const roundId = await roundIdForTx(cfg.name, result.hash);
-        return { ...result, roundId, nextStep: `Call fdc_get_proof with roundId=${roundId} once the round finalizes (~90-180s).` };
-      }
       return { ...result, nextStep: "After the transaction is sent, call fdc_get_proof with requestTxHash (the round id is derived from it)." };
     }),
   );

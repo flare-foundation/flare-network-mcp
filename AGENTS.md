@@ -10,8 +10,10 @@ The README is the user-facing manual. This file is how to change the server with
 
 Two transports share one server:
 
-- **stdio** (`src/index.ts` by default) for local clients. A configured signer may sign transactions.
-- **Streamable HTTP** (`--http` or `MCP_TRANSPORT=http`, `src/http.ts`) for remote clients. Stateless: a new server per request. Signing is off. Callers receive unsigned transactions.
+- **stdio** (`src/index.ts` by default) for local clients.
+- **Streamable HTTP** (`--http` or `MCP_TRANSPORT=http`, `src/http.ts`) for remote clients. Stateless: a new server per request.
+
+Both transports are read-only. Transaction builders return an unsigned transaction for the caller to sign.
 
 Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testnet. Supported names: `flare`, `coston2`, `songbird`, `coston`.
 
@@ -49,7 +51,7 @@ src/
   server.ts           # createServer(): instructions, tool registration order
   http.ts             # Streamable HTTP, health
   config.ts           # networks, registry address, env
-  clients.ts          # viem clients and the optional signer
+  clients.ts          # viem public client. No signer yet
   tools/              # MCP tool registration (thin)
   tools/common.ts     # shared zod params and annotations
   tools/aliases.ts    # old tool name → new tool name
@@ -63,15 +65,15 @@ Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, a
 ## Adding or changing a tool
 
 1. Name it `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
-2. Register it with `server.registerTool` in the matching `src/tools/*.ts` file. Reuse params from `src/tools/common.ts` (`networkParam`, `executeInput`, `addressParam`, `proofParam`).
-3. Mark reads with `readAnnotations`. Mark transaction builders with `txAnnotations()` and spread `executeInput()` into the schema. `executeInput()` is empty when the server is read-only.
+2. Register it with `server.registerTool` in the matching `src/tools/*.ts` file. Reuse params from `src/tools/common.ts` (`networkParam`, `addressParam`, `proofParam`, `fromParam`).
+3. Mark reads with `readAnnotations`. Mark transaction builders with `txAnnotations`.
 4. Return a JSON-serializable value through `handler()` from `src/format.ts`.
 5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
 6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
 7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
 8. Run `pnpm run typecheck`. A new read-only tool also needs a row in the `steps` table of [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) and a row in [TESTING.md](TESTING.md); merge-request CI fails if the row is missing.
 
-Transaction builders return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. On stdio, `execute: true` signs with the configured account and must not broadcast when the simulation fails. HTTP is always read-only (`createServer({ readOnly: true })`): no `execute` parameter, and `writeContract` throws if `execute` is set. `MCP_READ_ONLY=true` does the same for stdio. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
+The server is read-only on every transport. Transaction builders return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. They do not sign or broadcast. Signing belongs in a later change. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
 
 ## Conventions
 
@@ -125,7 +127,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 ## HTTP and deployment
 
 - `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp`.
-- Signing is off in HTTP mode. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing there.
+- The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
 - The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
 ## Documentation
@@ -139,9 +141,9 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 Flag these in review:
 
 - A new protocol contract address literal anywhere except `FLARE_CONTRACT_REGISTRY`.
-- A tool registered without `readAnnotations` or `txAnnotations()`, or a transaction builder whose default path broadcasts.
-- An `execute` parameter, or a broadcast, on the HTTP server. HTTP is read-only.
-- A `sendTransaction` or wallet client call outside `src/tx.ts` / `src/clients.ts`.
+- A tool registered without `readAnnotations` or `txAnnotations`, or a tool that signs or broadcasts.
+- An `execute` parameter, or a signer, on any transport. The server is read-only.
+- A `sendTransaction` or wallet client call. Signing is not implemented.
 - Imports that drop the `.js` suffix, or CommonJS `require`.
 - A renamed tool with no entry in `src/tools/aliases.ts`.
 - A new `register*` function that `createServer()` does not call.
@@ -151,7 +153,7 @@ Flag these in review:
 
 Treat signing and XRPL payment construction as critical.
 
-- `MCP_ALLOW_REMOTE_EXECUTE` in HTTP mode must keep throwing. HTTP callers must not be able to spend from a configured signer. HTTP stays read-only: transaction builders return an unsigned transaction and `writeContract` refuses `execute`.
+- `MCP_ALLOW_REMOTE_EXECUTE` in HTTP mode must keep throwing. The server does not sign or broadcast on any transport. Transaction builders return an unsigned transaction.
 - Logging, returning, or committing a private key is a finding.
 - Smart Accounts payment builders must not set an XRPL destination tag.
 - Do not add an FCC tool that submits an instruction. Only an extension's InstructionSender may do that.
@@ -161,5 +163,5 @@ Treat signing and XRPL payment construction as critical.
 
 - The production image must stay multi-stage, install from `pnpm-lock.yaml`, and run as a non-root user.
 - `HEALTHCHECK` must hit `GET /health`.
-- Runtime differences (network, RPC URLs, signer) come from environment variables, not from files copied in at build time.
+- Runtime differences (network, RPC URLs) come from environment variables, not from files copied in at build time.
 - Do not add a database or a persistent volume. The server is stateless. Caches are in-memory.

@@ -34,7 +34,7 @@ Invariants:
 - Contract addresses come from the FlareContractRegistry (`0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019`) at runtime.
 - ABIs come from [`@flarenetwork/flare-wagmi-periphery-package`](https://www.npmjs.com/package/@flarenetwork/flare-wagmi-periphery-package), with FAssets custom errors added so reverts decode to names like `InvalidRequestId()`.
 - Networks: `flare` (default, mainnet), `coston2`, `songbird`, `coston`. FCC tools use Coston2, Coston, or Songbird, because FCC is not registered on Flare mainnet yet.
-- Transaction builders return an unsigned transaction and a simulation. The HTTP server, including Nook, is read-only and never broadcasts. A local stdio server broadcasts only when `execute` is `true` and a signer is configured. See [Transaction builders](#transaction-builders).
+- Transaction builders return an unsigned transaction and a simulation. The server is read-only on every transport and never signs or broadcasts. See [Transaction builders](#transaction-builders).
 
 Agent and contributor conventions live in [AGENTS.md](AGENTS.md). Every setting is listed in [`.env.example`](.env.example).
 
@@ -123,7 +123,6 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `LOGS_CHUNK_BLOCKS`, `LOGS_MAX_BLOCKS` | `eth_getLogs` chunk size (default 30) and maximum span (default 3000) |
 | `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`) |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
-| `MCP_READ_ONLY` | Stdio only. `true` makes a local process read-only, the same as HTTP. HTTP is always read-only |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
 
 ## HTTP server
@@ -179,7 +178,7 @@ Claude Desktop launches local commands from its config file, so it reaches a rem
 Security defaults:
 
 - Binds to `127.0.0.1` unless `HOST` is set. The Docker image sets `HOST=0.0.0.0`. Callers are not authenticated.
-- HTTP is read-only, including the deployment Nook uses. Transaction builders return an unsigned transaction. There is no `execute` parameter, and nothing is signed or broadcast.
+- The server is read-only on stdio and HTTP, including the deployment Nook uses. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
 - Put TLS in front (reverse proxy or load balancer). Optionally set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` for DNS-rebinding protection.
 
 ### Test the staging deployment
@@ -222,12 +221,7 @@ Notes:
 
 ## Transaction builders
 
-Tools that would change chain state build a transaction. They return the unsigned transaction (`to`, `data`, `value`), a readable summary (amounts and fees), and an `eth_call` simulation. Pass `from` to simulate as a wallet.
-
-- **HTTP, including Nook,** is read-only. Those tools have no `execute` parameter. Sign the returned transaction in your own wallet.
-- **stdio** can broadcast when `execute` is `true` and a signer is configured. If the simulation fails, the transaction is not sent. The result then includes the hash, receipt status, and decoded events. Set `MCP_READ_ONLY=true` to make a local process behave like HTTP.
-
-Without a signer, the server only reads and builds transactions.
+Tools that would change chain state build a transaction. They return the unsigned transaction (`to`, `data`, `value`), a readable summary (amounts and fees), and an `eth_call` simulation. Pass `from` to simulate as a wallet. Sign and send the transaction in your own wallet. The server does not sign or broadcast.
 
 ## Tools
 
@@ -304,7 +298,7 @@ ABIs come from the network's Blockscout explorer (verified source, merged with p
 
 ### FAssets: transaction builders
 
-Each tool returns an unsigned transaction. On stdio, `execute: true` broadcasts when a signer is configured. HTTP never broadcasts. See [Transaction builders](#transaction-builders).
+Each tool returns an unsigned transaction and a simulation. See [Transaction builders](#transaction-builders).
 
 | Tool | Contract call |
 |---|---|
@@ -457,13 +451,13 @@ Guided workflows. Most clients show them as slash commands. Every argument is op
 | `delegate-and-claim` | `network`, `address` | Delegation status, unclaimed rewards, choose up to 2 providers, delegate, claim |
 | `choose-validator` | `network`, `amount`, `days` | Compare P-chain validators by end time, uptime, fee, and stake, and recommend one |
 
-Every prompt tells the assistant to show the transaction summary. On stdio it waits for confirmation before `execute: true`. On the read-only HTTP server it hands back the unsigned transaction to sign.
+Every prompt tells the assistant to show the unsigned transaction so you can sign it in your own wallet.
 
 ## Example: mint FXRP via the Core Vault
 
 1. `fassets_prepare_minting_payment { recipient: "0xYou", netAmount: "10" }`. It returns the Core Vault XRPL address, the exact XRP amount, and the `memoData`.
 2. Send that XRPL payment from your XRPL wallet.
-3. An executor usually finalizes the mint. To prepare that transaction yourself: `fdc_prepare_request { attestationType: "XRPPayment", transactionId }` → `fdc_build_attestation_request { abiEncodedRequest }` → `fdc_get_proof { attestationType: "XRPPayment", abiEncodedRequest, roundId }` → `fassets_build_execute_minting { proof }`. Sign each returned transaction in your wallet. On a local stdio server with a signer, pass `execute: true` after confirming the summary.
+3. An executor usually finalizes the mint. To prepare that transaction yourself: `fdc_prepare_request { attestationType: "XRPPayment", transactionId }` → `fdc_build_attestation_request { abiEncodedRequest }` → `fdc_get_proof { attestationType: "XRPPayment", abiEncodedRequest, roundId }` → `fassets_build_execute_minting { proof }`. Sign each returned transaction in your wallet.
 4. `fassets_get_balance { address: "0xYou" }`.
 
 ## Not yet covered

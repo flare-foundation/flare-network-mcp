@@ -2,16 +2,11 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { GetPromptResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { DEFAULT_NETWORK } from "./config.js";
-import { isReadOnly } from "./mode.js";
 
 const networkArg = z.string().optional().describe(`flare (mainnet), coston2, songbird or coston. Default ${DEFAULT_NETWORK}.`);
 
-function confirm(): string {
-  return isReadOnly()
-    ? "This server is read-only. Transaction builders return an unsigned transaction and a simulation. Show me that transaction so I can sign it in my own wallet. Do not try to broadcast it."
-    : "Transaction builders return an unsigned transaction with a simulation by default. Show me the summary and wait for my explicit confirmation before calling any tool with execute=true. " +
-        "If no signer is configured, give me the unsigned transaction to sign in my own wallet instead.";
-}
+const CONFIRM =
+  "This server is read-only. Transaction builders return an unsigned transaction and a simulation. Show me that transaction so I can sign it in my own wallet. Do not try to broadcast it.";
 
 const user = (lines: Array<string | false | undefined>): GetPromptResult => ({
   messages: [{ role: "user", content: { type: "text", text: lines.filter(Boolean).join("\n") } }],
@@ -47,7 +42,7 @@ export function registerPrompts(server: McpServer) {
         "5. Only if no executor has finalized it once it may be executed: fdc_prepare_request (attestationType XRPPayment, transactionId) → fdc_build_attestation_request → fdc_get_proof → fassets_build_execute_minting with the proof.",
         "6. fassets_get_balance for the recipient to confirm the FXRP arrived.",
         "",
-        confirm(),
+        CONFIRM,
       ]),
   );
 
@@ -79,7 +74,7 @@ export function registerPrompts(server: McpServer) {
         "4. After it is executed, read the RedemptionRequested events from the result and check each request with fassets_get_redemption_request until the agent has paid.",
         "5. If an agent misses the payment deadline, explain fassets_build_redemption_payment_default (needs an XRPPaymentNonexistence proof) and offer to prepare it.",
         "",
-        confirm(),
+        CONFIRM,
       ]),
   );
 
@@ -110,7 +105,7 @@ export function registerPrompts(server: McpServer) {
         "5. fdc_get_proof with the requestTxHash once the voting round finalizes (~90-180s), then fdc_decode_web2json to show me the decoded values.",
         "6. fdc_verify_proof, and show a minimal Solidity contract that calls FdcVerification.verifyWeb2Json(proof) and abi.decodes proof.data.responseBody.abiEncodedData into my struct.",
         "",
-        confirm(),
+        CONFIRM,
       ]),
   );
 
@@ -137,7 +132,7 @@ export function registerPrompts(server: McpServer) {
         "4. If I hold FLR but little WFLR, offer wnat_build_wrap first (keep some FLR for gas).",
         "5. rewards_build_claim for the unclaimed epochs; ask whether to receive them wrapped (wrap=true).",
         "",
-        confirm(),
+        CONFIRM,
       ]),
   );
 

@@ -20,7 +20,7 @@ import {
 import { handler } from "../format.js";
 import { getContractAddress } from "../registry.js";
 import { writeContract } from "../tx.js";
-import { executeInput, fromParam, networkParam, readAnnotations, txAnnotations, uintParam, unsignedTxSentence } from "./common.js";
+import { fromParam, networkParam, readAnnotations, txAnnotations, uintParam, unsignedTxSentence } from "./common.js";
 
 const categoryParam = z
   .enum(Object.keys(FEED_CATEGORIES) as [FeedCategory, ...FeedCategory[]])
@@ -324,11 +324,11 @@ export function registerFtsoTools(server: McpServer) {
       title: "Build FTSO volatility-incentive transaction",
       description:
         "Pay to temporarily increase the expected sample size of FTSO block-latency feeds during high volatility: FastUpdateIncentiveManager.offerIncentive({ rangeIncrease: 0, rangeLimit: 0 }) " +
-        `with the current getCurrentSampleSizeIncreasePrice() as value. ${unsignedTxSentence()}`,
-      inputSchema: { network: networkParam, ...executeInput(), from: fromParam },
-      annotations: txAnnotations(),
+        `with the current getCurrentSampleSizeIncreasePrice() as value. ${unsignedTxSentence}`,
+      inputSchema: { network: networkParam, from: fromParam },
+      annotations: txAnnotations,
     },
-    handler(async ({ network, execute, from }) => {
+    handler(async ({ network, from }) => {
       const cfg = getNetworkConfig(network);
       const manager = await getContractAddress(cfg.name, "FastUpdateIncentiveManager");
       const price = await getPublicClient(cfg.name).readContract({
@@ -343,7 +343,6 @@ export function registerFtsoTools(server: McpServer) {
         functionName: "offerIncentive",
         args: [{ rangeIncrease: 0n, rangeLimit: 0n }],
         value: price,
-        execute,
         from,
         summary: { incentivePrice: `${formatEther(price)} ${cfg.chain.nativeCurrency.symbol}` },
       });

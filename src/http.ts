@@ -2,7 +2,6 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
-import { configureServerMode, isReadOnly } from "./mode.js";
 import { createServer } from "./server.js";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
@@ -51,7 +50,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
  *
  * Safety defaults:
  * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
- * - Read-only, including for Nook. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
+ * - Read-only on every transport, including Nook. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
  */
 export async function startHttpServer() {
   const host = env("HOST") ?? "127.0.0.1";
@@ -66,14 +65,11 @@ export async function startHttpServer() {
     );
   }
 
-  // Remote callers, including Nook, get transaction builders only. Nothing is signed or broadcast.
-  configureServerMode({ readOnly: true });
-
   const httpServer = createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (url.pathname === "/health" && req.method === "GET") {
-      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: isReadOnly() });
+      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
       return;
     }
     if (url.pathname !== path) {
@@ -94,7 +90,7 @@ export async function startHttpServer() {
       return;
     }
 
-    const server = createServer({ readOnly: true });
+    const server = createServer();
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,

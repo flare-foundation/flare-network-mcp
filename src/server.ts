@@ -1,6 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { DEFAULT_NETWORK } from "./config.js";
-import { configureServerMode, isReadOnly, readOnlyFromEnv } from "./mode.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { enableToolAliases } from "./tools/aliases.js";
@@ -20,9 +19,8 @@ import { registerRngTools } from "./tools/rng.js";
 import { registerSmartAccountTools } from "./tools/smart-accounts.js";
 import { registerWNatTools } from "./tools/wnat.js";
 
-/** A fully configured MCP server. HTTP mode creates one per request (stateless). */
-export function createServer(options?: { readOnly?: boolean }): McpServer {
-  configureServerMode({ readOnly: options?.readOnly ?? readOnlyFromEnv() });
+/** A fully configured MCP server. HTTP mode creates one per request (stateless). The server is read-only. */
+export function createServer(): McpServer {
   const server = new McpServer(
     { name: "flare-mcp", title: "Flare Network", version: "0.1.0" },
     {
@@ -43,9 +41,7 @@ export function createServer(options?: { readOnly?: boolean }): McpServer {
         "Governance: governance_list_proposals / governance_get_proposal for FIP, SIP and STP proposals.",
         "Resources: networks://index, contracts://{network}, feeds://{network}, fdc://attestation-types[/{type}], proposals://index. Prompts: mint-fxrp, redeem-fxrp, fdc-attest-web2json, delegate-and-claim, choose-validator.",
         "RNG: rng_get_random_number reads the secure random number of the latest (or a given) voting round; check isSecure before relying on it.",
-        isReadOnly()
-          ? "This server is read-only. Transaction builders (fassets_build_*, fdc_build_attestation_request, ftso_build_volatility_incentive, sa_build_executor_transaction, wnat_build_wrap, wnat_build_unwrap, delegation_build_delegate, delegation_build_undelegate_all, rewards_build_claim) return an unsigned transaction and a simulation. Sign and send that transaction in your own wallet. There is no execute parameter."
-          : "Transaction builders return an unsigned transaction plus a simulation unless execute=true; always show the summary to the user and get explicit confirmation before calling with execute=true.",
+        "This server is read-only. Transaction builders (fassets_build_*, fdc_build_attestation_request, ftso_build_volatility_incentive, sa_build_executor_transaction, wnat_build_wrap, wnat_build_unwrap, delegation_build_delegate, delegation_build_undelegate_all, rewards_build_claim) return an unsigned transaction and a simulation. Sign and send that transaction in your own wallet.",
       ].join("\n"),
     },
   );

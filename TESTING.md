@@ -2,7 +2,7 @@
 
 `pnpm run test:e2e` runs [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) on Node's test runner (`node --test`). It connects one MCP SDK client to `node dist/index.js` and keeps that connection for the whole run. Merge requests run it from [`.gitlab-ci.yml`](.gitlab-ci.yml) after `pnpm run typecheck` and `pnpm run build`.
 
-Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. A rejected call must fail, and its error text must contain the phrase in the table. `execute` is never sent. Build first: `pnpm run build`.
+Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. A rejected call must fail, and its error text must contain the phrase in the table. No tool accepts `execute`. Build first: `pnpm run build`.
 
 Each tool is one test. The run prints a pass or fail line per tool and writes `junit.xml`, which GitLab shows on the merge request. A call that fails with a rate limit, timeout, or 5xx from a live service is retried after 10 and then 30 seconds, and the CI job is retried once. Calls are spaced 300 ms apart to stay under the public RPC rate limit.
 
@@ -22,7 +22,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 ## Catalog
 
 - `initialize` reports the server name `flare-mcp`.
-- `tools/list` succeeds. Every tool has a boolean `readOnlyHint` and an object `inputSchema`. The read-only names match the table below exactly, so a new read-only tool fails until it has a row in the script's `steps` table.
+- `tools/list` succeeds. Every tool has `readOnlyHint: true`, an object `inputSchema`, and no `execute` property. The listed names match the table below exactly, so a new tool fails until it has a row in the script's `steps` table. Transaction builders are called and must return a prepared transaction.
 - Resources include `networks://index`, `contracts://flare`, `feeds://flare`, `fdc://attestation-types`, `proposals://index`, and `fdc://attestation-types/Web2Json`. `networks://index` and `fdc://attestation-types/Web2Json` are read and parsed as JSON.
 - Prompts include `mint-fxrp`, `redeem-fxrp`, `fdc-attest-web2json`, `delegate-and-claim`, and `choose-validator`. `mint-fxrp` returns messages.
 
@@ -98,6 +98,25 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `fcc_get_tee_machine` | Returns that machine |
 | `fcc_get_operation_fee` | `GREETING` / `SAY_HELLO` returns without error |
 | `fcc_get_instruction` | Decodes a `TeeInstructionsSent` transaction with `fetchResult: false`. Skipped when there is no recent one and the fixture is gone |
+| `fassets_build_execute_minting` | Prepared unsigned `executeDirectMinting` transaction. Not broadcast |
+| `fassets_build_mark_unblocked_minting_allowed` | Prepared unsigned transaction for a zero transaction id. Not broadcast |
+| `fassets_build_reserve_minting_tag` | Prepared unsigned `reserve` transaction. Not broadcast |
+| `fassets_build_set_minting_tag_recipient` | Prepared unsigned transaction for tag `0`. Not broadcast |
+| `fassets_build_set_minting_tag_executor` | Prepared unsigned transaction for tag `0`. Not broadcast |
+| `fassets_build_transfer_minting_tag` | Prepared unsigned transaction for tag `0`. Not broadcast |
+| `fassets_build_legacy_reserve_collateral` | Prepared unsigned `reserveCollateral` for 1 lot on the listed agent. Not broadcast |
+| `fassets_build_legacy_execute_minting` | Prepared unsigned `executeMinting` transaction. Not broadcast |
+| `fassets_build_redeem` | Prepared unsigned redeem of 1 lot to an XRPL address. Not broadcast |
+| `fassets_build_redemption_payment_default` | Prepared unsigned `xrpRedemptionPaymentDefault` transaction. Not broadcast |
+| `fassets_build_transfer` | Prepared unsigned transfer of `1` FXRP. Not broadcast |
+| `fdc_build_attestation_request` | Prepared unsigned `requestAttestation` for the AddressValidity request. Not broadcast |
+| `ftso_build_volatility_incentive` | Prepared unsigned `offerIncentive` transaction. Not broadcast |
+| `sa_build_executor_transaction` | Prepared unsigned `executeDirectMintingWithData` transaction. Not broadcast |
+| `wnat_build_wrap` | Prepared unsigned wrap of `1`. Not broadcast |
+| `wnat_build_unwrap` | Prepared unsigned unwrap of `1`. Not broadcast |
+| `delegation_build_delegate` | Prepared unsigned delegation of 100% to the listed provider. Not broadcast |
+| `delegation_build_undelegate_all` | Prepared unsigned `undelegateAll` transaction. Not broadcast |
+| `rewards_build_claim` | Prepared unsigned claim for a listed provider that has unclaimed rewards. Skipped when none of the first 8 do |
 
 ## Rejected calls
 
@@ -118,7 +137,5 @@ Each of these must return a tool error:
 | `governance_get_proposal` id `nope` | `Invalid proposal id` |
 | `sa_encode_instruction` `fxrp_transfer` of `1` with no recipient | `fxrp_transfer needs recipient` |
 | `fcc_get_info` with `network: "flare"` | `FCC is not deployed on flare` |
-
-These transaction builders must be listed on stdio and are not called: `fassets_build_execute_minting`, `fassets_build_mark_unblocked_minting_allowed`, `fassets_build_reserve_minting_tag`, `fassets_build_set_minting_tag_recipient`, `fassets_build_set_minting_tag_executor`, `fassets_build_transfer_minting_tag`, `fassets_build_legacy_reserve_collateral`, `fassets_build_legacy_execute_minting`, `fassets_build_redeem`, `fassets_build_redemption_payment_default`, `fassets_build_transfer`, `fdc_build_attestation_request`, `ftso_build_volatility_incentive`, `sa_build_executor_transaction`, `wnat_build_wrap`, `wnat_build_unwrap`, `delegation_build_delegate`, `delegation_build_undelegate_all`, `rewards_build_claim`. On stdio they have `readOnlyHint: false` because `execute` can broadcast. `execute` is never sent.
 
 HTTP, after the stdio pass: `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
