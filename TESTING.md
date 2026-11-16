@@ -116,7 +116,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `wnat_build_unwrap` | Prepared unsigned unwrap of `1`. Not broadcast |
 | `delegation_build_delegate` | Prepared unsigned delegation of 100% to the listed provider. Not broadcast |
 | `delegation_build_undelegate_all` | Prepared unsigned `undelegateAll` transaction. Not broadcast |
-| `rewards_build_claim` | Prepared unsigned claim for a listed provider that has unclaimed rewards. Skipped when none of the first 8 do |
+| `rewards_build_claim` | Prepared unsigned claim for a listed provider that has unclaimed rewards. Skipped when none of the listed providers do |
 
 ## Rejected calls
 
