@@ -17,13 +17,14 @@ import { CLAIM_TYPES, DELEGATION_MODES, formatNodeId, getProviderNames, MAX_DELE
 import { writeContract } from "../tx.js";
 import {
   addressParam,
-  executeParam,
+  executeInput,
   fromParam,
   networkParam,
   optionalAddressParam,
   readAnnotations,
+  txAnnotations,
   uintParam,
-  writeAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 import { wNatContext } from "./wnat.js";
 
@@ -309,21 +310,21 @@ export function registerDelegationTools(server: McpServer) {
           : "PChainStakeMirror is not deployed on this network",
         currentRewardEpoch: epoch,
         ...(balance > 0n && delegatedBips === 0n
-          ? { hint: "Wrapped balance is not delegated: delegation_delegate earns FTSO rewards." }
+          ? { hint: "Wrapped balance is not delegated: delegation_build_delegate earns FTSO rewards." }
           : {}),
       };
     }),
   );
 
   server.registerTool(
-    "delegation_delegate",
+    "delegation_build_delegate",
     {
-      title: "Delegation: delegate to FTSO providers",
+      title: "Build delegation transaction",
       description:
         `Delegate WNat vote power to up to ${MAX_DELEGATES} FTSO data providers with WNat.batchDelegate, replacing all existing delegations. ` +
-        "Tokens stay in your wallet; delegation takes effect from the next reward epoch's vote power block. Write operation: returns an unsigned tx unless execute=true.",
-      inputSchema: { network: networkParam, delegations: delegationsParam, execute: executeParam, from: fromParam },
-      annotations: writeAnnotations,
+        `Tokens stay in your wallet; delegation takes effect from the next reward epoch's vote power block. ${unsignedTxSentence()}`,
+      inputSchema: { network: networkParam, delegations: delegationsParam, ...executeInput(), from: fromParam },
+      annotations: txAnnotations(),
     },
     handler(async ({ network, delegations, execute, from }) => {
       const cfg = getNetworkConfig(network);
@@ -333,7 +334,7 @@ export function registerDelegationTools(server: McpServer) {
       const bips = delegations.map((d) => percentToBips(d.percent));
       const totalBips = bips.reduce((a, b) => a + b, 0n);
       if (bips.some((b) => b === 0n))
-        throw new Error("Percentages must be greater than 0; use delegation_undelegate_all to remove delegations.");
+        throw new Error("Percentages must be greater than 0; use delegation_build_undelegate_all to remove delegations.");
       if (totalBips > 10_000n) throw new Error(`Percentages sum to ${bipsToPercent(totalBips)}; the maximum is 100%.`);
 
       const epoch = await currentRewardEpoch(cfg.name);
@@ -354,7 +355,7 @@ export function registerDelegationTools(server: McpServer) {
                 `${tos[i]} is not the delegation address of an FTSO data provider registered in reward epoch ${epoch.rewardEpochId}: delegating to it earns no rewards. Use delegation_list_providers.`,
               ],
         ),
-        ...(balance === 0n ? [`The sender holds no ${symbol}: wrap first with wnat_wrap.`] : []),
+        ...(balance === 0n ? [`The sender holds no ${symbol}: wrap first with wnat_build_wrap.`] : []),
       ];
       return writeContract({
         network: cfg.name,
@@ -376,13 +377,12 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   server.registerTool(
-    "delegation_undelegate_all",
+    "delegation_build_undelegate_all",
     {
-      title: "Delegation: remove all delegations",
-      description:
-        "Remove every FTSO delegation of the sender with WNat.undelegateAll(). Write operation: returns an unsigned tx unless execute=true.",
-      inputSchema: { network: networkParam, execute: executeParam, from: fromParam },
-      annotations: writeAnnotations,
+      title: "Build undelegate transaction",
+      description: `Remove every FTSO delegation of the sender with WNat.undelegateAll(). ${unsignedTxSentence()}`,
+      inputSchema: { network: networkParam, ...executeInput(), from: fromParam },
+      annotations: txAnnotations(),
     },
     handler(async ({ network, execute, from }) => {
       const cfg = getNetworkConfig(network);
@@ -437,7 +437,7 @@ export function registerDelegationTools(server: McpServer) {
         })),
         ...(uninitialised.length
           ? {
-              note: `Epochs ${[...new Set(uninitialised)].join(", ")} have uninitialised claims that need Merkle proofs from the published reward distribution; rewards_claim only claims initialised ones.`,
+              note: `Epochs ${[...new Set(uninitialised)].join(", ")} have uninitialised claims that need Merkle proofs from the published reward distribution; rewards_build_claim only claims initialised ones.`,
             }
           : {}),
       };
@@ -445,22 +445,22 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   server.registerTool(
-    "rewards_claim",
+    "rewards_build_claim",
     {
-      title: "Rewards: claim",
+      title: "Build reward-claim transaction",
       description:
         "Claim delegation (WNAT), staking (MIRROR) and fee rewards with RewardManager.claim for every epoch up to rewardEpochId, without Merkle proofs (initialised claims only). " +
-        "The sender must be the reward owner or one of its claim executors. wrap=true pays out WNat instead of native. Write operation: returns an unsigned tx unless execute=true.",
+        `The sender must be the reward owner or one of its claim executors. wrap=true pays out WNat instead of native. ${unsignedTxSentence()}`,
       inputSchema: {
         network: networkParam,
         rewardOwner: optionalAddressParam("Whose rewards to claim (default: the sender)"),
         recipient: optionalAddressParam("Where to send the rewards (default: the reward owner)"),
         rewardEpochId: uintParam("Claim all epochs up to and including this one (default: latest epoch with rewards)").optional(),
         wrap: z.boolean().optional().describe("Receive the rewards as WNat (default false: native)"),
-        execute: executeParam,
+        ...executeInput(),
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations(),
     },
     handler(async ({ network, rewardOwner, recipient, rewardEpochId, wrap = false, execute, from }) => {
       const cfg = getNetworkConfig(network);

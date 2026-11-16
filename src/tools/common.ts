@@ -1,6 +1,7 @@
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { NETWORKS } from "../config.js";
+import { isReadOnly } from "../mode.js";
 
 export const networkParam = z
   .enum(NETWORKS)
@@ -14,12 +15,25 @@ export const fassetParam = z
   .optional()
   .describe('FAsset symbol, e.g. "FXRP" (default). Use fassets_list to see what is deployed.');
 
-export const executeParam = z
-  .boolean()
-  .optional()
-  .describe(
-    "If true, sign and broadcast with the configured signer. If false/omitted, return an unsigned transaction with a simulation for review.",
-  );
+/** Present on stdio transaction builders. Omitted entirely when the server is read-only. */
+export function executeInput(): { execute: z.ZodOptional<z.ZodBoolean> } | Record<string, never> {
+  if (isReadOnly()) return {};
+  return {
+    execute: z
+      .boolean()
+      .optional()
+      .describe(
+        "If true, sign and broadcast with the configured signer. If false or omitted, return an unsigned transaction with a simulation for review.",
+      ),
+  };
+}
+
+/** Closing sentence for a transaction-builder description. Depends on the mode set in createServer. */
+export function unsignedTxSentence(): string {
+  return isReadOnly()
+    ? "Transaction builder: returns an unsigned transaction and an eth_call simulation. This server does not sign or broadcast."
+    : "Transaction builder: returns an unsigned transaction and an eth_call simulation unless execute=true.";
+}
 
 export const addressParam = (description: string) =>
   z
@@ -78,3 +92,10 @@ export const proofParam = z
 
 export const writeAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: true } as const;
 export const readAnnotations = { readOnlyHint: true, openWorldHint: true } as const;
+
+/** Transaction builders. Read-only servers (HTTP, Nook) cannot broadcast, so the hint is read-only there. */
+export function txAnnotations() {
+  return isReadOnly()
+    ? ({ readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const)
+    : writeAnnotations;
+}

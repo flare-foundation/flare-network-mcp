@@ -10,6 +10,7 @@ import {
 import { getAccount, getPublicClient, getWalletClient } from "./clients.js";
 import { getNetworkConfig, type NetworkName } from "./config.js";
 import { describeError } from "./format.js";
+import { isReadOnly } from "./mode.js";
 
 export interface WriteRequest<abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">> {
   network?: NetworkName;
@@ -34,6 +35,10 @@ export interface WriteRequest<abi extends Abi, fn extends ContractFunctionName<a
 export async function writeContract<const abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">>(
   req: WriteRequest<abi, fn>,
 ) {
+  if (req.execute && isReadOnly()) {
+    throw new Error("This server is read-only. It returns an unsigned transaction for you to sign; it does not broadcast.");
+  }
+
   const cfg = getNetworkConfig(req.network);
   const client = getPublicClient(cfg.name);
   const account = getAccount();
@@ -80,9 +85,10 @@ export async function writeContract<const abi extends Abi, fn extends ContractFu
     return {
       ...base,
       status: "prepared",
-      note: account
-        ? "Not broadcast. Call again with execute=true to sign and send with the configured account."
-        : `Not broadcast. Sign and send this transaction with your wallet.${sender ? "" : " Pass `from` to simulate as your address."}`,
+      note:
+        account && !isReadOnly()
+          ? "Not broadcast. Call again with execute=true to sign and send with the configured account."
+          : `Not broadcast. Sign and send this transaction with your wallet.${sender ? "" : " Pass `from` to simulate as your address."}`,
     };
   }
 

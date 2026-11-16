@@ -20,7 +20,7 @@ import {
 import { handler } from "../format.js";
 import { getContractAddress } from "../registry.js";
 import { writeContract } from "../tx.js";
-import { executeParam, fromParam, networkParam, readAnnotations, uintParam, writeAnnotations } from "./common.js";
+import { executeInput, fromParam, networkParam, readAnnotations, txAnnotations, uintParam, unsignedTxSentence } from "./common.js";
 
 const categoryParam = z
   .enum(Object.keys(FEED_CATEGORIES) as [FeedCategory, ...FeedCategory[]])
@@ -319,14 +319,14 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   server.registerTool(
-    "ftso_offer_volatility_incentive",
+    "ftso_build_volatility_incentive",
     {
-      title: "FTSO: offer volatility incentive",
+      title: "Build FTSO volatility-incentive transaction",
       description:
         "Pay to temporarily increase the expected sample size of FTSO block-latency feeds during high volatility: FastUpdateIncentiveManager.offerIncentive({ rangeIncrease: 0, rangeLimit: 0 }) " +
-        "with the current getCurrentSampleSizeIncreasePrice() as value. Write operation: returns an unsigned tx unless execute=true.",
-      inputSchema: { network: networkParam, execute: executeParam, from: fromParam },
-      annotations: writeAnnotations,
+        `with the current getCurrentSampleSizeIncreasePrice() as value. ${unsignedTxSentence()}`,
+      inputSchema: { network: networkParam, ...executeInput(), from: fromParam },
+      annotations: txAnnotations(),
     },
     handler(async ({ network, execute, from }) => {
       const cfg = getNetworkConfig(network);

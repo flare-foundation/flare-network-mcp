@@ -14,11 +14,11 @@ export function getPublicClient(network?: NetworkName): PublicClient {
   return client;
 }
 
-/** No signer is configured. Write tools prepare an unsigned transaction. */
+/** No signer is configured. Transaction builders return an unsigned transaction. */
 export function getAccount(): PrivateKeyAccount | undefined {
   return undefined;
 }
 
 export function getWalletClient(_network?: NetworkName): WalletClient {
-  throw new Error("No signer configured. Omit `execute` to get an unsigned transaction.");
+  throw new Error("No signer configured. The tool returns an unsigned transaction for you to sign.");
 }

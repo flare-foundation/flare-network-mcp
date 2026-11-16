@@ -363,7 +363,7 @@ export function registerFAssetsReadTools(server: McpServer) {
           amountDrops: split.grossUBA,
           memoData: encodeMintingMemo(recipient, executor),
           alternative:
-            "Instead of a memo you may use a reserved destination tag (see fassets_reserve_minting_tag / fassets_get_minting_tags).",
+            "Instead of a memo you may use a reserved destination tag (see fassets_build_reserve_minting_tag / fassets_get_minting_tags).",
         },
         split: {
           mintingFee: fmt(split.mintingFeeUBA),
@@ -376,7 +376,7 @@ export function registerFAssetsReadTools(server: McpServer) {
         },
         nextSteps: [
           `Send ${`${formatUnits(split.grossUBA, ctx.decimals)} ${underlyingSymbol(ctx)}`} on the XRP Ledger to ${p.paymentAddress} with MemoData ${encodeMintingMemo(recipient, executor)}.`,
-          "An executor finalizes it on Flare. To do it yourself: fdc_prepare_request (XRPPayment) → fdc_request_attestation → fdc_get_proof → fassets_execute_minting.",
+          "An executor finalizes it on Flare. To do it yourself: fdc_prepare_request (XRPPayment) → fdc_build_attestation_request → fdc_get_proof → fassets_build_execute_minting.",
         ],
         warnings,
       };

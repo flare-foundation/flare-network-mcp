@@ -9,12 +9,13 @@ import { writeContract } from "../tx.js";
 import {
   addressParam,
   decimalAmountParam,
-  executeParam,
+  executeInput,
   fromParam,
   networkParam,
   optionalAddressParam,
   readAnnotations,
-  writeAnnotations,
+  txAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 
 /** WNat address plus the native and wrapped symbols (FLR/WFLR, SGB/WSGB, C2FLR/WC2FLR, …). */
@@ -57,20 +58,20 @@ export function registerWNatTools(server: McpServer) {
   );
 
   server.registerTool(
-    "wnat_wrap",
+    "wnat_build_wrap",
     {
-      title: "Wrapped native: wrap",
+      title: "Build wrap transaction",
       description:
         "Wrap native FLR/SGB/C2FLR into WFLR/WSGB/WC2FLR 1:1 with WNat.deposit() (or depositTo(recipient)). Keep some native balance for gas. " +
-        "Write operation: returns an unsigned tx unless execute=true.",
+        unsignedTxSentence(),
       inputSchema: {
         network: networkParam,
         amount: decimalAmountParam('Native amount to wrap, e.g. "100"'),
         recipient: optionalAddressParam("Credit the wrapped tokens to this address instead of the sender (depositTo)"),
-        execute: executeParam,
+        ...executeInput(),
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations(),
     },
     handler(async ({ network, amount: amountStr, recipient, execute, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
@@ -95,19 +96,19 @@ export function registerWNatTools(server: McpServer) {
   );
 
   server.registerTool(
-    "wnat_unwrap",
+    "wnat_build_unwrap",
     {
-      title: "Wrapped native: unwrap",
+      title: "Build unwrap transaction",
       description:
         "Unwrap WFLR/WSGB/WC2FLR back to native 1:1 with WNat.withdraw(amount). Unwrapping lowers vote power, and so FTSO delegation rewards, from the next vote power block. " +
-        "Write operation: returns an unsigned tx unless execute=true.",
+        unsignedTxSentence(),
       inputSchema: {
         network: networkParam,
         amount: decimalAmountParam('Wrapped amount to unwrap, e.g. "100". Omit to unwrap the whole balance of the sender.').optional(),
-        execute: executeParam,
+        ...executeInput(),
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations(),
     },
     handler(async ({ network, amount: amountStr, execute, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);

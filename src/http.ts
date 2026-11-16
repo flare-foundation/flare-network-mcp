@@ -2,6 +2,7 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
+import { configureServerMode, isReadOnly } from "./mode.js";
 import { createServer } from "./server.js";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
@@ -50,7 +51,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
  *
  * Safety defaults:
  * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
- * - Signing is off. Callers get unsigned transactions to sign in their own wallets
+ * - Read-only, including for Nook. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
  */
 export async function startHttpServer() {
   const host = env("HOST") ?? "127.0.0.1";
@@ -65,11 +66,14 @@ export async function startHttpServer() {
     );
   }
 
+  // Remote callers, including Nook, get transaction builders only. Nothing is signed or broadcast.
+  configureServerMode({ readOnly: true });
+
   const httpServer = createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (url.pathname === "/health" && req.method === "GET") {
-      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount() });
+      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: isReadOnly() });
       return;
     }
     if (url.pathname !== path) {
@@ -90,7 +94,7 @@ export async function startHttpServer() {
       return;
     }
 
-    const server = createServer();
+    const server = createServer({ readOnly: true });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -112,7 +116,7 @@ export async function startHttpServer() {
   await new Promise<void>((resolve) => httpServer.listen(port, host, resolve));
   const signer = getAccount();
   console.error(
-    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, signer ${signer ? signer.address : "none — read/prepare only"})`,
+    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, read-only, signer ${signer ? signer.address : "none"})`,
   );
 
   const shutdown = () => httpServer.close(() => process.exit(0));

@@ -4,7 +4,8 @@
  * One MCP SDK client holds one stdio connection to `node dist/index.js` for the whole run.
  * `steps` is a table: tool, arguments, expected values, and values to keep for later steps.
  * One generic runner turns each row into a test. `rejections` is the same for calls that must fail.
- * Write tools are listed and not called. execute is never sent.
+ * Transaction builders are listed on stdio and not called. execute is never sent.
+ * The HTTP server is read-only: every tool has readOnlyHint true and no execute property.
  *
  * Requires `pnpm run build` first (the server under test is dist/index.js).
  */
@@ -276,6 +277,7 @@ const missing = (wanted, listed) => wanted.filter((name) => !listed.includes(nam
 before(async () => {
   client = new Client({ name: "flare-mcp-e2e", version: "1.0.0" });
   const env = { ...process.env, NETWORK: "flare" };
+  delete env.MCP_READ_ONLY;
   await client.connect(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], cwd: root, env, stderr: "ignore" }));
 });
 after(() => client?.close());
@@ -283,7 +285,7 @@ after(() => client?.close());
 describe("catalog", () => {
   it("initialize reports flare-mcp", () => assert.equal(client.getServerVersion()?.name, "flare-mcp"));
 
-  it("read-only tools match the steps table, write tools are listed", async () => {
+  it("read-only tools match the steps table, transaction builders are listed", async () => {
     const { tools } = await client.listTools();
     for (const entry of tools) {
       assert.equal(typeof entry.annotations?.readOnlyHint, "boolean", `${entry.name} is missing a boolean readOnlyHint`);
@@ -291,7 +293,7 @@ describe("catalog", () => {
     }
     const reads = tools.filter((entry) => entry.annotations.readOnlyHint).map((entry) => entry.name);
     const planned = steps.map((step) => step.tool);
-    assert.ok(tools.length > reads.length, "expected write tools to be listed");
+    assert.ok(tools.length > reads.length, "expected transaction builders to be listed");
     assert.deepEqual(missing(reads, planned), [], "read-only tools with no row in steps");
     assert.deepEqual(missing(planned, reads), [], "rows for tools the server does not list as read-only");
   });
@@ -342,9 +344,16 @@ describe("http", () => {
         health = await fetch(`http://127.0.0.1:${port}/health`).catch(() => sleep(200));
       }
       assert.equal(health?.status, 200, "GET /health did not return 200");
-      assert.equal((await health.json()).status, "ok");
+      const body = await health.json();
+      assert.equal(body.status, "ok");
+      assert.equal(body.readOnly, true);
       await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
-      assert.ok((await remote.listTools()).tools.length, "http tools/list returned no tools");
+      const { tools } = await remote.listTools();
+      assert.ok(tools.length, "http tools/list returned no tools");
+      for (const tool of tools) {
+        assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} is not read-only over HTTP`);
+        assert.equal(tool.inputSchema?.properties?.execute, undefined, `${tool.name} exposes execute over HTTP`);
+      }
     } finally {
       await remote.close().catch(() => { });
       child.kill("SIGKILL");
