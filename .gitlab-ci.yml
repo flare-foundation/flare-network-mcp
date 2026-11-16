@@ -11,11 +11,11 @@ variables:
 include:
   - component: gitlab.com/flarenetwork/ci-components-private/component@2
 
-# Live read-only Inspector checks. The included component supplies the lint job.
-inspector:
+# Live read-only end-to-end checks. The included component supplies the lint job.
+e2e:
   stage: test
   image: node:22
-  timeout: 30m
+  timeout: 10m
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   cache:
@@ -34,4 +34,8 @@ inspector:
     - pnpm install --frozen-lockfile
     - pnpm run typecheck
     - pnpm run build
-    - pnpm run test:inspector
+    - pnpm run test:e2e
+  artifacts:
+    when: always
+    reports:
+      junit: junit.xml
