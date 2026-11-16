@@ -25,6 +25,15 @@ const fccNetworkParam = networkParam.describe(
 
 const extensionIdParam = uintParam("Extension id (public extensions start at 65536 = 0x10000)");
 
+/** One machine's proxy poll. A refused or unreachable URL is reported on that machine and does not hide the others. */
+async function pollProxy(url: string, path: string) {
+  try {
+    return await fetchProxy(url, path);
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 export function registerFccTools(server: McpServer) {
   server.registerTool(
     "fcc_get_info",
@@ -234,11 +243,14 @@ export function registerFccTools(server: McpServer) {
       title: "FCC: get TEE machine",
       description:
         "One TEE machine by teeId (its identity address): status (NONE/INITIALIZED/PRODUCTION/SUSPENDED/PAUSED/BANNED), extension, owner, proxy URL, attested code hash and platform, " +
-        "public key (for ECIES-encrypting payloads to the enclave), availability-check validity. Optionally also GETs the proxy's /info endpoint.",
+        "public key (for ECIES-encrypting payloads to the enclave), availability-check validity. Optionally also GETs /info on the machine's registered proxy (https, public address only).",
       inputSchema: {
         network: fccNetworkParam,
         teeId: addressParam("TEE machine id (identity address)"),
-        fetchProxyInfo: z.boolean().optional().describe("Also fetch <proxyUrl>/info from the TEE proxy (default false)"),
+        fetchProxyInfo: z
+          .boolean()
+          .optional()
+          .describe("Also GET /info on the proxy URL registered for this machine. https and a public address only (default false)"),
       },
       annotations: readAnnotations,
     },
@@ -300,18 +312,18 @@ export function registerFccTools(server: McpServer) {
       title: "FCC: instruction status and result",
       description:
         "Track a TEE instruction. Give the hash of the transaction that called your InstructionSender: decodes the TeeInstructionsSent event (instruction id, extension, OPType/OPCommand, message, TEE machines, fee) " +
-        "and polls each machine's proxy at /action/result/<instructionId>. Or give instructionId plus proxyUrl or teeId to poll directly. 404 means not processed yet (or never delivered).",
+        "and polls each machine's on-chain proxy at /action/result/<instructionId>. Or give instructionId plus teeId to poll that machine's registered proxy. " +
+        "Proxy fetches use only the https URL stored by FlareTeeManager and refuse private addresses. 404 means not processed yet (or never delivered).",
       inputSchema: {
         network: fccNetworkParam,
         txHash: hexParam("Transaction hash of the InstructionSender call").optional(),
         instructionId: hexParam("Instruction id (bytes32)").optional(),
-        proxyUrl: z.string().url().optional().describe("TEE proxy URL to poll (with instructionId)"),
-        teeId: addressParam("TEE machine whose proxy to poll (with instructionId)").optional(),
-        fetchResult: z.boolean().optional().describe("Poll the proxy for the result (default true)"),
+        teeId: addressParam("TEE machine whose registered proxy to poll (with instructionId)").optional(),
+        fetchResult: z.boolean().optional().describe("Poll the machine's registered proxy for the result (default true)"),
       },
       annotations: readAnnotations,
     },
-    handler(async ({ network, txHash, instructionId, proxyUrl, teeId, fetchResult = true }) => {
+    handler(async ({ network, txHash, instructionId, teeId, fetchResult = true }) => {
       const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
       if (txHash) {
         const instructions = await instructionsFromTx(cfg.name, txHash);
@@ -323,7 +335,7 @@ export function registerFccTools(server: McpServer) {
               ? await Promise.all(
                   ins.teeMachines.map(async (m) => ({
                     teeId: m.teeId,
-                    ...(await fetchProxy(m.url, `/action/result/${ins.instructionId}`)),
+                    ...(await pollProxy(m.url, `/action/result/${ins.instructionId}`)),
                   })),
                 )
               : undefined,
@@ -331,10 +343,15 @@ export function registerFccTools(server: McpServer) {
         );
         return { network: cfg.name, txHash, instructions: withResults };
       }
-      if (!instructionId) throw new Error("Provide txHash, or instructionId with proxyUrl or teeId.");
-      const url = proxyUrl ?? (teeId ? (await describeTeeMachine(cfg.name, teeId)).proxyUrl : undefined);
-      if (!url) throw new Error("Provide proxyUrl or teeId to poll the instruction result.");
-      return { network: cfg.name, instructionId, result: await fetchProxy(url, `/action/result/${instructionId}`) };
+      if (!instructionId || !teeId) throw new Error("Provide txHash, or instructionId with teeId.");
+      const machine = await describeTeeMachine(cfg.name, teeId);
+      if (!machine.proxyUrl) throw new Error(`TEE machine ${teeId} has no proxy URL on ${cfg.name}.`);
+      return {
+        network: cfg.name,
+        instructionId,
+        teeId,
+        result: await fetchProxy(machine.proxyUrl, `/action/result/${instructionId}`),
+      };
     }),
   );
 }

@@ -345,9 +345,9 @@ Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
 | `fcc_list_extensions` | Public extensions (newest first) with owner, InstructionSender, and active machines. Filter by owner |
 | `fcc_get_extension` | One extension: owner, InstructionSender, active TEE machines, whitelisted code hashes, governance, pause state |
 | `fcc_list_tee_machines` | Active (PRODUCTION) TEE machines, for one extension or all |
-| `fcc_get_tee_machine` | Machine status, code hash, platform, public key (for ECIES), availability check. Optional proxy `/info` |
+| `fcc_get_tee_machine` | Machine status, code hash, platform, public key (for ECIES), availability check. Optional `/info` on the machine's registered https proxy when that address is public |
 | `fcc_get_operation_fee` | Instruction fee for an OPType and OPCommand pair. Warns about reserved `F_` types and system command names |
-| `fcc_get_instruction` | Decode `TeeInstructionsSent` from an InstructionSender transaction and poll the proxy `/action/result/<id>` |
+| `fcc_get_instruction` | Decode `TeeInstructionsSent` from an InstructionSender transaction and poll each machine's on-chain proxy at `/action/result/<id>`, or poll one machine with `instructionId` and `teeId`. Fetches are https to a public address only |
 
 Instructions can only be sent through an extension's own InstructionSender contract, so this server has no FCC write tools. Deploying and registering extensions is done with the [fce-extension-scaffold](https://github.com/flare-foundation/fce-extension-scaffold) scripts.
 
