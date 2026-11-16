@@ -407,10 +407,10 @@ These read the P-chain API (`https://<network>-api.flare.network/ext/P`, overrid
 
 | Tool | Description |
 |---|---|
-| `docs_search` | Search Developer Hub sections. BM25 ranks the heading path (×3), page title (×2), and section text (×1); a semantic match then promotes sections that use related words. Each hit is a heading path, a link with a `#anchor`, a word count, and an excerpt |
+| `docs_search` | Search Developer Hub sections. BM25 ranks the heading path (×3), page title (×2), and section text (×1). Each hit is a heading path, a link with a `#anchor`, a word count, and an excerpt |
 | `docs_fetch` | Read one page as Markdown, or one section when `section` or a `#anchor` is set. A URL without `.md` is fetched as its Markdown twin |
 
-Both tools read the live site at `https://dev.flare.network`. Search fetches every Markdown page linked from `llms.txt`, splits it on headings, and keeps that section index until the SHA-256 of `llms.txt` changes or 10 minutes pass. Each search revalidates `llms.txt`. `docs_fetch` always loads the current page, and returns only the requested section when one is named. The semantic match is trained on those sections (random indexing, plus a few protocol paraphrases such as “price oracle” → FTSO). It cannot outrank the best lexical hit.
+Both tools read the live site at `https://dev.flare.network`. Search fetches every Markdown page linked from `llms.txt`, splits it on headings, and keeps that section index until the SHA-256 of `llms.txt` changes or a day passes. Each search revalidates `llms.txt`. `docs_fetch` always loads the current page, and returns only the requested section when one is named.
 
 ### Governance proposals
 

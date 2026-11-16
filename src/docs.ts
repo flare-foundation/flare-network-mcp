@@ -12,7 +12,7 @@ import {
 /**
  * Flare Developer Hub pages, read live from the static site (https://dev.flare.network).
  * llms.txt lists the pages. Search fetches each Markdown page, splits it into sections, and ranks those
- * sections. The section index is kept until llms.txt changes or it is older than ten minutes.
+ * sections. The section index is kept until llms.txt changes or it is older than a day.
  * Each search revalidates llms.txt (If-None-Match, plus a content hash when the body is returned).
  * Fetching a page always reads the current Markdown, and can return one section.
  */
@@ -170,7 +170,7 @@ export function docsFileUrl(input: string): string {
   return url.toString();
 }
 
-const INDEX_TTL_MS = 10 * 60 * 1000;
+const INDEX_TTL_MS = 24 * 60 * 60 * 1000;
 const FETCH_CONCURRENCY = 8;
 const FETCH_RETRIES = 5;
 
@@ -240,7 +240,7 @@ async function buildSectionIndex(entries: readonly DocEntry[]): Promise<SearchIn
       }
     })
   ).flat();
-  // A rate limit would otherwise cache a partial index for ten minutes.
+  // A rate limit would otherwise cache a partial index for a day.
   if (failed > 15 || parsed.length === 0) {
     throw new Error(`Could not read Flare Developer Hub pages to build the search index (${failed} failed).`);
   }
