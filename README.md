@@ -183,21 +183,42 @@ Security defaults:
 
 ### Test the staging deployment
 
-Staging runs at `https://mcp.flare.rocks/mcp` behind Google IAP, so it is internal only. A browser login works for `/health`, but an MCP client cannot do that login. It has to send a short-lived JWT signed as a service account that IAP lets through.
+Staging runs at `https://mcp.flare.rocks/mcp`, internal only. A Cloud Armor policy on the load balancer answers `403` to every request, `/health` included, unless it carries a valid API key in the `x-apikey` header (or the `x-apikey` query parameter).
 
-Use your devcontainer agent service account, `agent-<name>@flare-network-production.iam.gserviceaccount.com`, where `<name>` is your `@flare.network` login up to the first dot (`jo.doe@flare.network` gives `agent-jo`). IAP access is set by `iap_members` in `terraform/gcp/services/flare_network_mcp/staging/main.tf` in the infra repo, which includes the `devcontainer-agents-nonprod@flare.network` group.
-
-Sign a one-hour token and register the server with Claude Code:
+Keep the key in an environment variable, then register the server with Claude Code for your user, so the key stays out of any repo:
 
 ```bash
-SA=agent-<name>@flare-network-production.iam.gserviceaccount.com
-NOW=$(date +%s)
-printf '{"iss":"%s","sub":"%s","aud":"https://mcp.flare.rocks/*","iat":%d,"exp":%d}' "$SA" "$SA" "$NOW" "$((NOW+3600))" > /tmp/mcp-claims.json
-gcloud iam service-accounts sign-jwt --iam-account="$SA" /tmp/mcp-claims.json /tmp/mcp.jwt
-claude mcp add --scope user --transport http flare-staging https://mcp.flare.rocks/mcp --header "Authorization: Bearer $(cat /tmp/mcp.jwt)"
+export FLARE_MCP_API_KEY=<key>
+claude mcp add --scope user --transport http flare-staging https://mcp.flare.rocks/mcp --header "x-apikey: $FLARE_MCP_API_KEY"
 ```
 
-Send the token in the `Authorization` header. Claude Code does not get through IAP with `Proxy-Authorization`, although `curl` does.
+A shared `.mcp.json` can reference the variable instead of the key, and Claude Code expands it at startup:
+
+```json
+{
+  "mcpServers": {
+    "flare-staging": {
+      "type": "http",
+      "url": "https://mcp.flare.rocks/mcp",
+      "headers": { "x-apikey": "${FLARE_MCP_API_KEY}" }
+    }
+  }
+}
+```
+
+Claude Desktop goes through `mcp-remote`, which passes the header on (no space after the colon, as `mcp-remote` documents):
+
+```json
+{
+  "mcpServers": {
+    "flare-staging": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.flare.rocks/mcp", "--header", "x-apikey:${FLARE_MCP_API_KEY}"],
+      "env": { "FLARE_MCP_API_KEY": "<key>" }
+    }
+  }
+}
+```
 
 Check the connection, then try it in a session (for example, ask for the current Flare chain status):
 
@@ -205,18 +226,18 @@ Check the connection, then try it in a session (for example, ask for the current
 claude mcp list
 ```
 
-`flare-staging` should show `Connected`. If it shows `Needs authentication`, test the token against IAP directly:
+`flare-staging` should show `Connected`. If it does not, test the key against the load balancer directly:
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(cat /tmp/mcp.jwt)" https://mcp.flare.rocks/health
+curl -s -o /dev/null -w '%{http_code}\n' -H "x-apikey: $FLARE_MCP_API_KEY" https://mcp.flare.rocks/health
 ```
 
-- `200`: IAP accepts the token, so the problem is in the client registration. Remove the server and add it again.
-- Anything else: IAP rejected the token. The service account is not in `iap_members` (or in the agents group), the binding was added in the last few minutes, or the token has expired.
+- `200`: the key works, so the problem is in the client registration. Remove the server and add it again.
+- `403`: Cloud Armor rejected the key. It is not in the whitelist, or it was added in the last few minutes and the policy has not propagated yet.
 
 Notes:
 
-- The token lasts one hour. To refresh it, run `claude mcp remove flare-staging` and repeat the commands above.
+- The key does not expire. It changes only when the infra team rotates the whitelist; then run `claude mcp remove flare-staging` and add it again with the new key.
 - `kubectl port-forward` does not work with an MCP client: the server only accepts requests whose `Host` header is `mcp.flare.rocks`.
 
 ## Write safety
