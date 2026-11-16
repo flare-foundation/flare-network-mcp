@@ -31,12 +31,13 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 pnpm install
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsc → dist/
+pnpm run test:e2e      # live read-only checks against dist/. Merge requests run this
 pnpm run dev           # stdio from source (tsx)
 pnpm run dev:http      # HTTP from source
 pnpm run inspect       # MCP Inspector against source
 ```
 
-There is no test runner and no eslint or prettier script yet. `pnpm run typecheck` is the check to run after TypeScript changes.
+There are no unit tests and no eslint or prettier script yet. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -65,10 +66,10 @@ Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, a
 2. Register it with `server.registerTool` in the matching `src/tools/*.ts` file. Reuse params from `src/tools/common.ts` (`networkParam`, `executeParam`, `addressParam`, `proofParam`).
 3. Mark reads with `readAnnotations` and writes with `writeAnnotations`.
 4. Return a JSON-serializable value through `handler()` from `src/format.ts`.
-5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
+5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
 6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
 7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
-8. Run `pnpm run typecheck`.
+8. Run `pnpm run typecheck`. A new read-only tool also needs a row in the `steps` table of [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) and a row in [TESTING.md](TESTING.md); merge-request CI fails if the row is missing.
 
 Write tools prepare by default. They return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. `execute: true` signs with the configured account and must not broadcast when the simulation fails. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
 

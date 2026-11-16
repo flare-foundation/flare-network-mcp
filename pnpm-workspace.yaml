@@ -6,6 +6,10 @@ minimumReleaseAgeExclude:
   - 'viem@2.57.19'
   - 'ox@0.14.65'
 trustPolicy: no-downgrade
+# hardhat-deploy (a peer of @layerzerolabs/lz-evm-protocol-v2, pulled in by the periphery package) asks for
+# axios ^0.21.1, which has CVE-2026-42043. 0.31.1 is the first fixed 0.x release. Nothing here runs hardhat-deploy.
+overrides:
+  axios@<0.31.1: ^0.35.0
 # tsx's bundler; its install script only checks the binary
 allowBuilds:
   esbuild: false
