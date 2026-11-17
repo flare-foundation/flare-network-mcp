@@ -1,4 +1,4 @@
-import { createPublicClient, http, type PublicClient, type WalletClient } from "viem";
+import { createPublicClient, http, type PublicClient } from "viem";
 import type { PrivateKeyAccount } from "viem/accounts";
 import { getNetworkConfig, type NetworkName } from "./config.js";
 
@@ -14,11 +14,7 @@ export function getPublicClient(network?: NetworkName): PublicClient {
   return client;
 }
 
-/** No signer is configured. Write tools prepare an unsigned transaction. */
+/** Signing is not implemented. Transaction builders return an unsigned transaction. */
 export function getAccount(): PrivateKeyAccount | undefined {
   return undefined;
-}
-
-export function getWalletClient(_network?: NetworkName): WalletClient {
-  throw new Error("No signer configured. Omit `execute` to get an unsigned transaction.");
 }

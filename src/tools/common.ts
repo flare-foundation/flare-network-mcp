@@ -14,12 +14,9 @@ export const fassetParam = z
   .optional()
   .describe('FAsset symbol, e.g. "FXRP" (default). Use fassets_list to see what is deployed.');
 
-export const executeParam = z
-  .boolean()
-  .optional()
-  .describe(
-    "If true, sign and broadcast with the configured signer. If false/omitted, return an unsigned transaction with a simulation for review.",
-  );
+/** Closing sentence for a transaction-builder description. */
+export const unsignedTxSentence =
+  "Transaction builder: returns an unsigned transaction and an eth_call simulation. This server does not sign or broadcast.";
 
 export const addressParam = (description: string) =>
   z
@@ -52,7 +49,7 @@ export const uintParam = (description: string) =>
     .describe(description);
 
 export const fromParam = optionalAddressParam(
-  "Address to simulate the transaction from when no signer is configured (your wallet address).",
+  "Address to simulate the transaction from (your wallet address).",
 );
 
 export const decimalAmountParam = (description: string) =>
@@ -76,5 +73,7 @@ export const proofParam = z
   })
   .describe("FDC proof object exactly as returned by the fdc_get_proof tool ({ merkleProof, data }).");
 
-export const writeAnnotations = { readOnlyHint: false, destructiveHint: true, openWorldHint: true } as const;
 export const readAnnotations = { readOnlyHint: true, openWorldHint: true } as const;
+
+/** Transaction builders return an unsigned transaction. They do not sign or broadcast. */
+export const txAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;

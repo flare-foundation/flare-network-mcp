@@ -21,15 +21,15 @@ import { handler } from "../format.js";
 import { getContractAddress } from "../registry.js";
 import { writeContract } from "../tx.js";
 import {
-  executeParam,
   fromParam,
   hexParam,
   networkParam,
   optionalAddressParam,
   proofParam,
   readAnnotations,
+  txAnnotations,
   uintParam,
-  writeAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 
 /** XRPL transaction hashes are 64 hex chars without 0x; FDC wants a 0x-prefixed bytes32. */
@@ -55,7 +55,7 @@ async function prepareWithFee(network: NetworkName, chain: SourceChain, attestat
     attestationType,
     ...prepared,
     requestFee: `${formatEther(fee)} ${cfg.chain.nativeCurrency.symbol}`,
-    nextStep: "Submit it with fdc_request_attestation, then fetch the proof with fdc_get_proof.",
+    nextStep: "Submit it with fdc_build_attestation_request, then fetch the proof with fdc_get_proof.",
   };
 }
 
@@ -228,20 +228,19 @@ export function registerFdcTools(server: McpServer) {
   );
 
   server.registerTool(
-    "fdc_request_attestation",
+    "fdc_build_attestation_request",
     {
-      title: "FDC: submit attestation request",
+      title: "Build FDC attestation-request transaction",
       description:
-        "Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. Write operation: returns an unsigned tx unless execute=true. When executed, returns the voting round id needed by fdc_get_proof.",
+        `Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. When the transaction is confirmed, the receipt's voting round id is what fdc_get_proof needs. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         abiEncodedRequest: hexParam("abiEncodedRequest from fdc_prepare_request"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, abiEncodedRequest, execute, from }) => {
+    handler(async ({ network, abiEncodedRequest, from }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const [hub, feeConfig] = await Promise.all([
@@ -261,15 +260,10 @@ export function registerFdcTools(server: McpServer) {
         functionName: "requestAttestation",
         args: [abiEncodedRequest],
         value: fee,
-        execute,
         from,
         summary: { requestFee: `${formatEther(fee)} ${cfg.chain.nativeCurrency.symbol}` },
       });
-      if ("hash" in result && result.status === "confirmed") {
-        const roundId = await roundIdForTx(cfg.name, result.hash);
-        return { ...result, roundId, nextStep: `Call fdc_get_proof with roundId=${roundId} once the round finalizes (~90-180s).` };
-      }
-      return { ...result, nextStep: "After broadcasting, call fdc_get_proof with requestTxHash (the round id is derived from it)." };
+      return { ...result, nextStep: "After the transaction is sent, call fdc_get_proof with requestTxHash (the round id is derived from it)." };
     }),
   );
 
@@ -278,7 +272,7 @@ export function registerFdcTools(server: McpServer) {
     {
       title: "FDC: get proof",
       description:
-        "Wait for the FDC voting round to finalize and fetch the Merkle proof + decoded response from the Data Availability Layer. Returns the { merkleProof, data } object to pass to fassets_execute_minting, fassets_legacy_execute_minting or fassets_redemption_payment_default. Give roundId or the requestTxHash of the FdcHub submission.",
+        "Wait for the FDC voting round to finalize and fetch the Merkle proof + decoded response from the Data Availability Layer. Returns the { merkleProof, data } object to pass to fassets_build_execute_minting, fassets_build_legacy_execute_minting or fassets_build_redemption_payment_default. Give roundId or the requestTxHash of the FdcHub submission.",
       inputSchema: {
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("Same attestation type as the request"),

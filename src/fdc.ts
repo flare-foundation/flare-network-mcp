@@ -117,7 +117,7 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
     sources: ["xrp"],
     prepareWith: "fdc_prepare_request",
     exampleRequestBody: { transactionId: "0x<64 hex XRPL tx hash>", proofOwner: "0x0000000000000000000000000000000000000000" },
-    usedFor: "FAssets minting via the Core Vault (fassets_execute_minting).",
+    usedFor: "FAssets minting via the Core Vault (fassets_build_execute_minting).",
   },
   XRPPaymentNonexistence: {
     summary: "No XRPL payment matching a destination, amount, memo or destination tag happened within a ledger range.",
@@ -135,7 +135,7 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
       destinationTag: "0",
       proofOwner: "0x0000000000000000000000000000000000000000",
     },
-    usedFor: "FAssets redemption defaults when an agent did not pay (fassets_redemption_payment_default).",
+    usedFor: "FAssets redemption defaults when an agent did not pay (fassets_build_redemption_payment_default).",
   },
   Payment: {
     summary:
@@ -143,7 +143,7 @@ export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo>
     sources: UTXO_AND_XRPL,
     prepareWith: "fdc_prepare_request",
     exampleRequestBody: { transactionId: "0x<tx hash>", inUtxo: "0", utxo: "0" },
-    usedFor: "Legacy FAssets minting through an agent (fassets_legacy_execute_minting).",
+    usedFor: "Legacy FAssets minting through an agent (fassets_build_legacy_execute_minting).",
   },
   ReferencedPaymentNonexistence: {
     summary: "No payment carrying a given standard payment reference to a destination happened before a deadline.",
@@ -241,7 +241,7 @@ export function describeAttestationType(attestationType: AttestationType) {
     requestBody: part("requestBody"),
     responseBody: part("responseBody"),
     responseHeader: response.components.filter((c) => c.name !== "requestBody" && c.name !== "responseBody").map(describeParam),
-    flow: `${info.prepareWith.split(" ")[0]} → fdc_request_attestation → fdc_get_proof → fdc_verify_proof (or pass the proof to the consuming contract)`,
+    flow: `${info.prepareWith.split(" ")[0]} → fdc_build_attestation_request → fdc_get_proof → fdc_verify_proof (or pass the proof to the consuming contract)`,
   };
 }
 

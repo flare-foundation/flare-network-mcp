@@ -12,15 +12,15 @@ import { writeContract } from "../tx.js";
 import {
   addressParam,
   decimalAmountParam,
-  executeParam,
   fromParam,
   fassetParam,
   hexParam,
   networkParam,
   optionalAddressParam,
   proofParam,
+  txAnnotations,
   uintParam,
-  writeAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 
 /** Re-hydrates a JSON proof against the AssetManager function's own Proof parameter. */
@@ -52,50 +52,47 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Minting via Core Vault
 
   server.registerTool(
-    "fassets_execute_minting",
+    "fassets_build_execute_minting",
     {
-      title: "Execute minting (Core Vault)",
+      title: "Build Core Vault minting transaction",
       description:
-        "Finalize a Core Vault minting on Flare with AssetManager.executeDirectMinting(XRPPayment proof). Anyone can execute after the preferred executor window; the executor earns the executor fee. If rate limits apply the call emits DirectMintingDelayed — retry with the same proof after executionAllowedAt. Returns an unsigned tx unless execute=true.",
-      inputSchema: { network: networkParam, fasset: fassetParam, proof: proofParam, execute: executeParam, from: fromParam },
-      annotations: writeAnnotations,
+        `Finalize a Core Vault minting on Flare with AssetManager.executeDirectMinting(XRPPayment proof). Anyone can execute after the preferred executor window; the executor earns the executor fee. If rate limits apply the call emits DirectMintingDelayed — retry with the same proof after executionAllowedAt. ${unsignedTxSentence}`,
+      inputSchema: { network: networkParam, fasset: fassetParam, proof: proofParam, from: fromParam },
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, proof, execute, from }) => {
+    handler(async ({ network, fasset, proof, from }) => {
       const { cfg, am } = await setup(network, fasset);
       return writeContract({
         network: cfg.name,
         ...am,
         functionName: "executeDirectMinting",
         args: [proofArg("executeDirectMinting", proof)],
-        execute,
         from,
       });
     }),
   );
 
   server.registerTool(
-    "fassets_mark_unblocked_minting_allowed",
+    "fassets_build_mark_unblocked_minting_allowed",
     {
-      title: "Mark unblocked minting allowed",
+      title: "Build mark-unblocked-minting transaction",
       description:
-        "After governance released delayed mintings (DirectMintingsUnblocked), reset the executor exclusive window for a delayed minting by XRPL transaction id.",
+        `After governance released delayed mintings (DirectMintingsUnblocked), reset the executor exclusive window for a delayed minting by XRPL transaction id. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         transactionId: hexParam("XRPL transaction hash as 0x-prefixed bytes32"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, transactionId, execute, from }) => {
+    handler(async ({ network, fasset, transactionId, from }) => {
       const { cfg, am } = await setup(network, fasset);
       return writeContract({
         network: cfg.name,
         ...am,
         functionName: "markUnblockedDirectMintingAllowed",
         args: [transactionId],
-        execute,
         from,
       });
     }),
@@ -104,15 +101,15 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Minting tags
 
   server.registerTool(
-    "fassets_reserve_minting_tag",
+    "fassets_build_reserve_minting_tag",
     {
-      title: "Reserve minting tag",
+      title: "Build reserve-minting-tag transaction",
       description:
-        "Reserve the next XRPL destination tag in MintingTagManager (pays the reservation fee in native tokens). The tag's minting recipient defaults to the owner. Returns an unsigned tx unless execute=true.",
-      inputSchema: { network: networkParam, fasset: fassetParam, execute: executeParam, from: fromParam },
-      annotations: writeAnnotations,
+        `Reserve the next XRPL destination tag in MintingTagManager (pays the reservation fee in native tokens). The tag's minting recipient defaults to the owner. ${unsignedTxSentence}`,
+      inputSchema: { network: networkParam, fasset: fassetParam, from: fromParam },
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, execute, from }) => {
+    handler(async ({ network, fasset, from }) => {
       const { cfg, client, tm, native } = await mintingTagManager(network, fasset);
       const [fee, next] = await Promise.all([
         client.readContract({ ...tm, functionName: "reservationFee" }),
@@ -124,7 +121,6 @@ export function registerFAssetsWriteTools(server: McpServer) {
         functionName: "reserve",
         args: [],
         value: fee,
-        execute,
         from,
         summary: { reservationFee: native(fee), expectedTag: next },
       });
@@ -132,50 +128,47 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   server.registerTool(
-    "fassets_set_minting_tag_recipient",
+    "fassets_build_set_minting_tag_recipient",
     {
-      title: "Set minting tag recipient",
-      description: "Set the Flare address that receives FAssets minted with a destination tag (tag owner only).",
+      title: "Build set-minting-tag-recipient transaction",
+      description: `Set the Flare address that receives FAssets minted with a destination tag (tag owner only). ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         tagId: uintParam("Minting tag id"),
         recipient: addressParam("New minting recipient"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, tagId, recipient, execute, from }) => {
+    handler(async ({ network, fasset, tagId, recipient, from }) => {
       const { cfg, tm } = await mintingTagManager(network, fasset);
-      return writeContract({ network: cfg.name, ...tm, functionName: "setMintingRecipient", args: [tagId, recipient], execute, from });
+      return writeContract({ network: cfg.name, ...tm, functionName: "setMintingRecipient", args: [tagId, recipient], from });
     }),
   );
 
   server.registerTool(
-    "fassets_set_minting_tag_executor",
+    "fassets_build_set_minting_tag_executor",
     {
-      title: "Set minting tag executor",
+      title: "Build set-minting-tag-executor transaction",
       description:
-        "Restrict which executor may finalize mintings for a tag (zero address = anyone). Takes effect after a 10-minute cooldown. Tag owner only.",
+        `Restrict which executor may finalize mintings for a tag (zero address = anyone). Takes effect after a 10-minute cooldown. Tag owner only. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         tagId: uintParam("Minting tag id"),
         executor: optionalAddressParam("Executor address; omit for anyone"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, tagId, executor, execute, from }) => {
+    handler(async ({ network, fasset, tagId, executor, from }) => {
       const { cfg, tm } = await mintingTagManager(network, fasset);
       return writeContract({
         network: cfg.name,
         ...tm,
         functionName: "setAllowedExecutor",
         args: [tagId, executor ?? zeroAddress],
-        execute,
         from,
         summary: { note: "New executor becomes active after a 10-minute cooldown." },
       });
@@ -183,34 +176,33 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   server.registerTool(
-    "fassets_transfer_minting_tag",
+    "fassets_build_transfer_minting_tag",
     {
-      title: "Transfer minting tag",
-      description: "Transfer a minting tag NFT to another address. Resets the recipient to the new owner and clears the allowed executor.",
+      title: "Build transfer-minting-tag transaction",
+      description: `Transfer a minting tag NFT to another address. Resets the recipient to the new owner and clears the allowed executor. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         tagId: uintParam("Minting tag id"),
         to: addressParam("New owner"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, tagId, to, execute, from }) => {
+    handler(async ({ network, fasset, tagId, to, from }) => {
       const { cfg, tm } = await mintingTagManager(network, fasset);
-      return writeContract({ network: cfg.name, ...tm, functionName: "transfer", args: [to, tagId], execute, from });
+      return writeContract({ network: cfg.name, ...tm, functionName: "transfer", args: [to, tagId], from });
     }),
   );
 
   // ---------------------------------------------------------------- Legacy minting (collateral reservation)
 
   server.registerTool(
-    "fassets_legacy_reserve_collateral",
+    "fassets_build_legacy_reserve_collateral",
     {
-      title: "Reserve collateral (legacy minting)",
+      title: "Build legacy collateral-reservation transaction",
       description:
-        "Legacy minting step 1: reserve agent collateral for N lots, paying the collateral reservation fee (+ optional executor fee). If agentVault is omitted the cheapest NORMAL agent with enough free lots is chosen. The CollateralReserved event gives the reservation id, agent underlying address, payment reference and deadline. Prefer minting via the Core Vault (fassets_prepare_minting_payment) for XRP.",
+        `Legacy minting step 1: reserve agent collateral for N lots, paying the collateral reservation fee (+ optional executor fee). If agentVault is omitted the cheapest NORMAL agent with enough free lots is chosen. The CollateralReserved event gives the reservation id, agent underlying address, payment reference and deadline. Prefer minting via the Core Vault (fassets_prepare_minting_payment) for XRP. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -219,12 +211,11 @@ export function registerFAssetsWriteTools(server: McpServer) {
         maxMintingFeeBIPS: uintParam("Max agent minting fee in BIPS you accept (default: the agent's current fee)").optional(),
         executor: optionalAddressParam("Executor allowed to call executeMinting for you"),
         executorFee: nativeFeeParam("Fee paid to the executor"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, lots, agentVault, maxMintingFeeBIPS, executor, executorFee, execute, from }) => {
+    handler(async ({ network, fasset, lots, agentVault, maxMintingFeeBIPS, executor, executorFee, from }) => {
       const { cfg, client, am, fmt, native } = await setup(network, fasset);
       let agent = agentVault;
       let feeBIPS = maxMintingFeeBIPS;
@@ -252,7 +243,6 @@ export function registerFAssetsWriteTools(server: McpServer) {
         functionName: "reserveCollateral",
         args: [agent, lots, feeBIPS, (executor ?? zeroAddress) as Address],
         value: crf + executorFeeWei,
-        execute,
         from,
         summary: {
           agentVault: agent,
@@ -264,36 +254,34 @@ export function registerFAssetsWriteTools(server: McpServer) {
           collateralReservationFee: native(crf),
           executorFee: native(executorFeeWei),
           nextSteps:
-            "Pay the agent's underlying address with the payment reference from CollateralReserved before the deadline, then fdc_prepare_request (Payment) → fdc_request_attestation → fdc_get_proof → fassets_legacy_execute_minting.",
+            "Pay the agent's underlying address with the payment reference from CollateralReserved before the deadline, then fdc_prepare_request (Payment) → fdc_build_attestation_request → fdc_get_proof → fassets_build_legacy_execute_minting.",
         },
       });
     }),
   );
 
   server.registerTool(
-    "fassets_legacy_execute_minting",
+    "fassets_build_legacy_execute_minting",
     {
-      title: "Execute minting (legacy)",
+      title: "Build legacy minting transaction",
       description:
-        "Legacy minting step 2: finalize a collateral reservation with an FDC Payment proof of the underlying payment to the agent (AssetManager.executeMinting).",
+        `Legacy minting step 2: finalize a collateral reservation with an FDC Payment proof of the underlying payment to the agent (AssetManager.executeMinting). ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         collateralReservationId: uintParam("Collateral reservation id from CollateralReserved"),
         proof: proofParam,
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, collateralReservationId, proof, execute, from }) => {
+    handler(async ({ network, fasset, collateralReservationId, proof, from }) => {
       const { cfg, am } = await setup(network, fasset);
       return writeContract({
         network: cfg.name,
         ...am,
         functionName: "executeMinting",
         args: [proofArg("executeMinting", proof), collateralReservationId],
-        execute,
         from,
       });
     }),
@@ -302,11 +290,11 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Redemption
 
   server.registerTool(
-    "fassets_redeem",
+    "fassets_build_redeem",
     {
-      title: "Redeem FAssets",
+      title: "Build redeem transaction",
       description:
-        "Burn FAssets and receive the underlying asset (e.g. XRP) from agents, paid from redemption queue tickets. Check fassets_get_redemption_info → redeemableNow first: one call uses at most maxRedeemedTickets tickets, and any amount beyond their value is not redeemed. Choose one of: lots (AssetManager.redeem), amount (redeemAmount, any amount ≥ minimum), or amount + destinationTag (redeemWithTag, for exchange addresses that need an XRP destination tag). Emits RedemptionRequested per agent ticket; RedemptionAmountIncomplete if only partially served. Returns an unsigned tx unless execute=true.",
+        `Burn FAssets and receive the underlying asset (e.g. XRP) from agents, paid from redemption queue tickets. Check fassets_get_redemption_info → redeemableNow first: one call uses at most maxRedeemedTickets tickets, and any amount beyond their value is not redeemed. Choose one of: lots (AssetManager.redeem), amount (redeemAmount, any amount ≥ minimum), or amount + destinationTag (redeemWithTag, for exchange addresses that need an XRP destination tag). Emits RedemptionRequested per agent ticket; RedemptionAmountIncomplete if only partially served. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
@@ -316,13 +304,12 @@ export function registerFAssetsWriteTools(server: McpServer) {
         destinationTag: uintParam("XRP destination tag for the payout (uses redeemWithTag)").optional(),
         executor: optionalAddressParam("Executor allowed to handle redemption defaults for you"),
         executorFee: nativeFeeParam("Fee paid to the executor"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
     handler(
-      async ({ network, fasset, underlyingAddress, lots, amount: amountStr, destinationTag, executor, executorFee, execute, from }) => {
+      async ({ network, fasset, underlyingAddress, lots, amount: amountStr, destinationTag, executor, executorFee, from }) => {
         if ((lots === undefined) === (amountStr === undefined)) throw new Error("Provide exactly one of lots or amount.");
         if (destinationTag !== undefined && amountStr === undefined)
           throw new Error("destinationTag requires amount (redeemWithTag is amount-based).");
@@ -363,7 +350,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
           executorFee: native(executorFeeWei),
           warnings,
         };
-        const common = { network: cfg.name, ...am, value: executorFeeWei, execute, from, summary } as const;
+        const common = { network: cfg.name, ...am, value: executorFeeWei, from, summary } as const;
 
         if (destinationTag !== undefined) {
           const supported = await client.readContract({ ...am, functionName: "redeemWithTagSupported" });
@@ -379,23 +366,22 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   server.registerTool(
-    "fassets_redemption_payment_default",
+    "fassets_build_redemption_payment_default",
     {
-      title: "Redemption payment default",
+      title: "Build redemption-default transaction",
       description:
-        "If the agent did not pay a redemption in time, claim compensation from the agent's collateral with a non-payment proof. Use attestationType XRPPaymentNonexistence (→ xrpRedemptionPaymentDefault, for XRP redemptions incl. redeemWithTag) or ReferencedPaymentNonexistence (→ redemptionPaymentDefault).",
+        `If the agent did not pay a redemption in time, claim compensation from the agent's collateral with a non-payment proof. Use attestationType XRPPaymentNonexistence (→ xrpRedemptionPaymentDefault, for XRP redemptions incl. redeemWithTag) or ReferencedPaymentNonexistence (→ redemptionPaymentDefault). ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         redemptionRequestId: uintParam("Redemption request id"),
         attestationType: z.enum(["XRPPaymentNonexistence", "ReferencedPaymentNonexistence"]),
         proof: proofParam,
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, redemptionRequestId, attestationType, proof, execute, from }) => {
+    handler(async ({ network, fasset, redemptionRequestId, attestationType, proof, from }) => {
       const { cfg, am } = await setup(network, fasset);
       if (attestationType === "XRPPaymentNonexistence") {
         return writeContract({
@@ -403,7 +389,6 @@ export function registerFAssetsWriteTools(server: McpServer) {
           ...am,
           functionName: "xrpRedemptionPaymentDefault",
           args: [proofArg("xrpRedemptionPaymentDefault", proof), redemptionRequestId],
-          execute,
           from,
         });
       }
@@ -412,7 +397,6 @@ export function registerFAssetsWriteTools(server: McpServer) {
         ...am,
         functionName: "redemptionPaymentDefault",
         args: [proofArg("redemptionPaymentDefault", proof), redemptionRequestId],
-        execute,
         from,
       });
     }),
@@ -421,21 +405,20 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Token
 
   server.registerTool(
-    "fassets_transfer",
+    "fassets_build_transfer",
     {
-      title: "Transfer FAsset",
-      description: "Transfer FAsset tokens (e.g. FXRP) to another Flare address.",
+      title: "Build FAsset transfer transaction",
+      description: `Transfer FAsset tokens (e.g. FXRP) to another Flare address. ${unsignedTxSentence}`,
       inputSchema: {
         network: networkParam,
         fasset: fassetParam,
         to: addressParam("Recipient"),
         amount: decimalAmountParam('Amount, e.g. "12.5"'),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, fasset, to, amount: amountStr, execute, from }) => {
+    handler(async ({ network, fasset, to, amount: amountStr, from }) => {
       const { cfg, ctx, fmt } = await setup(network, fasset);
       const value = toUBA(amountStr, ctx);
       return writeContract({
@@ -444,7 +427,6 @@ export function registerFAssetsWriteTools(server: McpServer) {
         abi: iFAssetAbi,
         functionName: "transfer",
         args: [to, value],
-        execute,
         from,
         summary: { amount: fmt(value), to },
       });

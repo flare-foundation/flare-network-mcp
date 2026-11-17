@@ -34,7 +34,7 @@ Invariants:
 - Contract addresses come from the FlareContractRegistry (`0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019`) at runtime.
 - ABIs come from [`@flarenetwork/flare-wagmi-periphery-package`](https://www.npmjs.com/package/@flarenetwork/flare-wagmi-periphery-package), with FAssets custom errors added so reverts decode to names like `InvalidRequestId()`.
 - Networks: `flare` (default, mainnet), `coston2`, `songbird`, `coston`. FCC tools use Coston2, Coston, or Songbird, because FCC is not registered on Flare mainnet yet.
-- Write tools return an unsigned transaction and a simulation. They broadcast only when `execute` is `true` and a signer is configured. See [Write safety](#write-safety).
+- Transaction builders return an unsigned transaction and a simulation. The server is read-only on every transport and never signs or broadcasts. See [Transaction builders](#transaction-builders).
 
 Agent and contributor conventions live in [AGENTS.md](AGENTS.md). Every setting is listed in [`.env.example`](.env.example).
 
@@ -178,7 +178,7 @@ Claude Desktop launches local commands from its config file, so it reaches a rem
 Security defaults:
 
 - Binds to `127.0.0.1` unless `HOST` is set. The Docker image sets `HOST=0.0.0.0`. Callers are not authenticated.
-- Signing is off in HTTP mode, so remote callers get unsigned transactions to sign in their own wallets.
+- The server is read-only on stdio and HTTP, including the deployment Nook uses. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
 - Put TLS in front (reverse proxy or load balancer). Optionally set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` for DNS-rebinding protection.
 
 ### Test the staging deployment
@@ -240,14 +240,9 @@ Notes:
 - The key does not expire. It changes only when the infra team rotates the whitelist; then run `claude mcp remove flare-staging` and add it again with the new key.
 - `kubectl port-forward` does not work with an MCP client: the server only accepts requests whose `Host` header is `mcp.flare.rocks`.
 
-## Write safety
+## Transaction builders
 
-Every state-changing tool runs in two steps:
-
-1. **Default.** The tool returns the unsigned transaction (`to`, `data`, `value`), a readable summary (amounts and fees), and an `eth_call` simulation. Pass `from` to simulate as a wallet. Nothing is broadcast.
-2. **`execute: true`.** The tool signs and sends the transaction when a signer is configured. If the simulation fails, the transaction is not sent. The result includes the hash, receipt status, and decoded events.
-
-Without a signer, the server only reads and prepares transactions.
+Tools that would change chain state build a transaction. They return the unsigned transaction (`to`, `data`, `value`), a readable summary (amounts and fees), and an `eth_call` simulation. Pass `from` to simulate as a wallet. Sign and send the transaction in your own wallet. The server does not sign or broadcast.
 
 ## Tools
 
@@ -261,8 +256,16 @@ Some tools were renamed to this scheme. The old names still work: calls to them 
 |---|---|
 | `get_contract_address`, `list_contracts` | `registry_get_contract_address`, `registry_list_contracts` |
 | `get_network_info` | `network_get_info` |
-| `list_fassets`, `get_fasset_info`, `get_fasset_settings`, `get_fasset_balance`, `transfer_fasset` | `fassets_list`, `fassets_get_info`, `fassets_get_settings`, `fassets_get_balance`, `fassets_transfer` |
-| Every other FAssets tool (`list_agents`, `get_minting_info`, `execute_minting`, `redeem`, …) | The same name with a `fassets_` prefix (`fassets_list_agents`, `fassets_get_minting_info`, …) |
+| `list_fassets`, `get_fasset_info`, `get_fasset_settings`, `get_fasset_balance`, `transfer_fasset` | `fassets_list`, `fassets_get_info`, `fassets_get_settings`, `fassets_get_balance`, `fassets_build_transfer` |
+| Every other FAssets read (`list_agents`, `get_minting_info`, …) | The same name with a `fassets_` prefix (`fassets_list_agents`, `fassets_get_minting_info`, …) |
+| `execute_minting`, `redeem`, `reserve_minting_tag`, and the other FAssets writes | `fassets_build_execute_minting`, `fassets_build_redeem`, `fassets_build_reserve_minting_tag`, … |
+| `fassets_execute_minting`, `fassets_redeem`, `fassets_transfer`, and the other previous write names | The `fassets_build_…` name in [FAssets: transaction builders](#fassets-transaction-builders) |
+| `fdc_request_attestation` | `fdc_build_attestation_request` |
+| `ftso_offer_volatility_incentive` | `ftso_build_volatility_incentive` |
+| `sa_execute_custom_instruction` | `sa_build_executor_transaction` |
+| `wnat_wrap`, `wnat_unwrap` | `wnat_build_wrap`, `wnat_build_unwrap` |
+| `delegation_delegate`, `delegation_undelegate_all` | `delegation_build_delegate`, `delegation_build_undelegate_all` |
+| `rewards_claim` | `rewards_build_claim` |
 
 ### Registry and network
 
@@ -314,20 +317,20 @@ ABIs come from the network's Blockscout explorer (verified source, merged with p
 | `fassets_get_core_vault_info` | Core Vault manager, availability, fees |
 | `fassets_get_balance` | FAsset and native balance |
 
-### FAssets: write
+### FAssets: transaction builders
 
-Prepare by default, or broadcast with `execute: true`. See [Write safety](#write-safety).
+Each tool returns an unsigned transaction and a simulation. See [Transaction builders](#transaction-builders).
 
 | Tool | Contract call |
 |---|---|
-| `fassets_execute_minting` | `executeDirectMinting(XRPPayment proof)` |
-| `fassets_mark_unblocked_minting_allowed` | `markUnblockedDirectMintingAllowed` |
-| `fassets_reserve_minting_tag` | `MintingTagManager.reserve()` (pays reservation fee) |
-| `fassets_set_minting_tag_recipient`, `fassets_set_minting_tag_executor`, `fassets_transfer_minting_tag` | Tag management |
-| `fassets_redeem` | `redeem` (lots), `redeemAmount`, or `redeemWithTag` (XRP destination tag) |
-| `fassets_redemption_payment_default` | `xrpRedemptionPaymentDefault` or `redemptionPaymentDefault` with a non-payment proof |
-| `fassets_transfer` | ERC-20 transfer |
-| `fassets_legacy_reserve_collateral`, `fassets_legacy_execute_minting` | Archived collateral-reservation minting flow (selects the cheapest agent) |
+| `fassets_build_execute_minting` | `executeDirectMinting(XRPPayment proof)` |
+| `fassets_build_mark_unblocked_minting_allowed` | `markUnblockedDirectMintingAllowed` |
+| `fassets_build_reserve_minting_tag` | `MintingTagManager.reserve()` (pays reservation fee) |
+| `fassets_build_set_minting_tag_recipient`, `fassets_build_set_minting_tag_executor`, `fassets_build_transfer_minting_tag` | Tag management |
+| `fassets_build_redeem` | `redeem` (lots), `redeemAmount`, or `redeemWithTag` (XRP destination tag) |
+| `fassets_build_redemption_payment_default` | `xrpRedemptionPaymentDefault` or `redemptionPaymentDefault` with a non-payment proof |
+| `fassets_build_transfer` | ERC-20 transfer |
+| `fassets_build_legacy_reserve_collateral`, `fassets_build_legacy_execute_minting` | Archived collateral-reservation minting flow (selects the cheapest agent) |
 
 ### FDC (Flare Data Connector)
 
@@ -336,7 +339,7 @@ Prepare by default, or broadcast with `execute: true`. See [Write safety](#write
 | `fdc_prepare_request` | Build an ABI-encoded request via the verifier (`XRPPayment`, `Payment`, `AddressValidity`, `*Nonexistence`, …) and quote the fee |
 | `fdc_prepare_evm_transaction` | `EVMTransaction` request for a transaction on Ethereum, Flare, or Songbird (Sepolia, Coston2, or Coston on testnets) |
 | `fdc_prepare_web2json` | `Web2Json` request: public API URL, `postProcessJq` filter, `abiSignature` |
-| `fdc_request_attestation` | Submit to `FdcHub` with the right fee. Returns the voting round |
+| `fdc_build_attestation_request` | Transaction builder: `FdcHub.requestAttestation`, paying the fee. After the transaction is sent, the voting round is what `fdc_get_proof` needs |
 | `fdc_get_proof` | Wait for finalization, fetch from the DA Layer, decode into `{ merkleProof, data }` |
 | `fdc_verify_proof` | Check a proof on-chain with `FdcVerification.verify<Type>()` |
 | `fdc_get_round_status` | Current voting round and whether a round is finalized on the Relay |
@@ -354,7 +357,7 @@ Prepare by default, or broadcast with `execute: true`. See [Write safety](#write
 | `ftso_get_cross_rate` | Cross pair from two feeds with a shared quote, for example BTC/ETH = BTC/USD ÷ ETH/USD |
 | `ftso_get_anchor_feeds` | Scaling anchor values with Merkle proofs from the DA Layer, verified with `FtsoV2.verifyFeedData` |
 | `ftso_get_volatility_incentive` | `FastUpdateIncentiveManager` state (sample size, price, range) and recent update counts |
-| `ftso_offer_volatility_incentive` | Write: `offerIncentive` to temporarily raise the expected sample size |
+| `ftso_build_volatility_incentive` | Transaction builder: `offerIncentive` to temporarily raise the expected sample size |
 
 ### FCC (Flare Confidential Compute)
 
@@ -370,7 +373,7 @@ Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
 | `fcc_get_operation_fee` | Instruction fee for an OPType and OPCommand pair. Warns about reserved `F_` types and system command names |
 | `fcc_get_instruction` | Decode `TeeInstructionsSent` from an InstructionSender transaction and poll the proxy `/action/result/<id>` |
 
-Instructions can only be sent through an extension's own InstructionSender contract, so this server has no FCC write tools. Deploying and registering extensions is done with the [fce-extension-scaffold](https://github.com/flare-foundation/fce-extension-scaffold) scripts.
+Instructions can only be sent through an extension's own InstructionSender contract, so this server has no FCC transaction builder. Deploying and registering extensions is done with the [fce-extension-scaffold](https://github.com/flare-foundation/fce-extension-scaffold) scripts.
 
 ### Smart Accounts
 
@@ -384,7 +387,7 @@ Available where `MasterAccountController` is registered: Flare mainnet and Costo
 | `sa_decode_instruction` | Decode a payment reference or a direct-minting memo (`0xFE`, `0xFF`, `0xE0`, `0xE1`, …), offline |
 | `sa_build_custom_instruction` | Arbitrary Flare calls from the personal account: PackedUserOperation, `0xFE` or `0xFF` memo, exact Core Vault payment |
 | `sa_build_recovery_instruction` | `0xE0` skip-memo and `0xE1` fast-forward-nonce recovery memos with on-chain checks |
-| `sa_execute_custom_instruction` | Executor write: `AssetManager.executeDirectMintingWithData(proof, userOpData)` |
+| `sa_build_executor_transaction` | Transaction builder: `AssetManager.executeDirectMintingWithData(proof, userOpData)` |
 | `sa_check_transaction` | Whether an XRPL payment was already consumed (`isTransactionIdUsed`) |
 
 Instruction byte layouts follow Flare's `py-flare-common` encoder and `flare-viem-starter`. Legacy collateral-reservation mint instructions (`0x00`, `0x10`, `0x20`) are decoded and are not offered for encoding. This server never sends XRPL transactions. Sign the returned payment with an XRPL wallet, and never set a destination tag.
@@ -394,14 +397,14 @@ Instruction byte layouts follow Flare's `py-flare-common` encoder and `flare-vie
 | Tool | Description |
 |---|---|
 | `wnat_get_balance` | Native and wrapped (WFLR, WSGB, WC2FLR) balances, WNat total supply |
-| `wnat_wrap` | Write: `WNat.deposit()` or `depositTo(recipient)`. Warns when no native is left for gas |
-| `wnat_unwrap` | Write: `WNat.withdraw(amount)`. Omit `amount` to unwrap the whole balance |
+| `wnat_build_wrap` | Transaction builder: `WNat.deposit()` or `depositTo(recipient)`. Warns when no native is left for gas |
+| `wnat_build_unwrap` | Transaction builder: `WNat.withdraw(amount)`. Omit `amount` to unwrap the whole balance |
 | `delegation_list_providers` | FTSO data providers registered for the current (or a given) reward epoch: delegation address, name, fee, vote power and share, node count |
 | `delegation_get_status` | WNat balance, vote power, current delegations (provider, percent, delegated vote power, fee, registered this epoch), mirrored P-chain stakes |
-| `delegation_delegate` | Write: `WNat.batchDelegate` to up to 2 providers (replaces existing delegations). Warns when an address is not a registered provider's delegation address |
-| `delegation_undelegate_all` | Write: `WNat.undelegateAll()` |
+| `delegation_build_delegate` | Transaction builder: `WNat.batchDelegate` to up to 2 providers (replaces existing delegations). Warns when an address is not a registered provider's delegation address |
+| `delegation_build_undelegate_all` | Transaction builder: `WNat.undelegateAll()` |
 | `rewards_get_state` | Unclaimed `RewardManager` rewards per epoch and claim type (`WNAT` delegation, `MIRROR` staking, `FEE`, `DIRECT`, `CCHAIN`) |
-| `rewards_claim` | Write: `RewardManager.claim` for every epoch up to `rewardEpochId`, optionally wrapped. Initialised claims only (no Merkle proofs) |
+| `rewards_build_claim` | Transaction builder: `RewardManager.claim` for every epoch up to `rewardEpochId`, optionally wrapped. Initialised claims only (no Merkle proofs) |
 | `staking_get_stakes` | P-chain stakes mirrored by `PChainStakeMirror` (Flare and Coston2): `NodeID-…`, amount, voter |
 
 Provider names are not on-chain. They come from the community list wallets use ([TowoLabs/ftso-signal-providers](https://github.com/TowoLabs/ftso-signal-providers)). Override it with `FTSO_PROVIDER_LIST_URL`. If the list cannot be downloaded, names are `null`. P-chain staking transactions are not EVM calls. Use the Flare Portal or the `flare-stake` tool for those. This server reads the mirrored stakes and claims their rewards.
@@ -469,13 +472,13 @@ Guided workflows. Most clients show them as slash commands. Every argument is op
 | `delegate-and-claim` | `network`, `address` | Delegation status, unclaimed rewards, choose up to 2 providers, delegate, claim |
 | `choose-validator` | `network`, `amount`, `days` | Compare P-chain validators by end time, uptime, fee, and stake, and recommend one |
 
-Every prompt tells the assistant to show the transaction summary and wait for confirmation before `execute: true`.
+Every prompt tells the assistant to show the unsigned transaction so you can sign it in your own wallet.
 
 ## Example: mint FXRP via the Core Vault
 
 1. `fassets_prepare_minting_payment { recipient: "0xYou", netAmount: "10" }`. It returns the Core Vault XRPL address, the exact XRP amount, and the `memoData`.
 2. Send that XRPL payment from your XRPL wallet.
-3. An executor usually finalizes the mint. To finalize it yourself: `fdc_prepare_request { attestationType: "XRPPayment", transactionId }` → `fdc_request_attestation { abiEncodedRequest, execute: true }` → `fdc_get_proof { attestationType: "XRPPayment", abiEncodedRequest, roundId }` → `fassets_execute_minting { proof, execute: true }`.
+3. An executor usually finalizes the mint. To prepare that transaction yourself: `fdc_prepare_request { attestationType: "XRPPayment", transactionId }` → `fdc_build_attestation_request { abiEncodedRequest }` → `fdc_get_proof { attestationType: "XRPPayment", abiEncodedRequest, roundId }` → `fassets_build_execute_minting { proof }`. Sign each returned transaction in your wallet.
 4. `fassets_get_balance { address: "0xYou" }`.
 
 ## Not yet covered

@@ -4,7 +4,8 @@
  * One MCP SDK client holds one stdio connection to `node dist/index.js` for the whole run.
  * `steps` is a table: tool, arguments, expected values, and values to keep for later steps.
  * One generic runner turns each row into a test. `rejections` is the same for calls that must fail.
- * Write tools are listed and not called. execute is never sent.
+ * The server is read-only on stdio and HTTP. Every tool has readOnlyHint true and no execute property.
+ * Every listed tool, including transaction builders, is called. A builder must return status "prepared" and must not broadcast.
  *
  * Requires `pnpm run build` first (the server under test is dist/index.js).
  */
@@ -19,7 +20,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { encodeAbiParameters, hexToString } from "viem";
 import { FLARE_CONTRACT_REGISTRY } from "../dist/config.js";
-import { ATTESTATION_TYPES } from "../dist/fdc.js";
+import { ATTESTATION_TYPES, proofAbiParam } from "../dist/fdc.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fixtures = JSON.parse(readFileSync(new URL("./e2e-fixtures.json", import.meta.url), "utf8"));
@@ -40,7 +41,8 @@ const REDEMPTION_EVENT =
 /** keccak256 of TeeInstructionsSent(...). Used only to find a recent coston2 tx. */
 const TEE_INSTRUCTIONS_TOPIC = "0xf770e69a9fc05b7180797556ec4cedb6108ce2c56ffa76c84aa087efeb5e6963";
 /** An outage or rate limit on a live service, as opposed to a wrong answer. Retried after each of RETRY_DELAYS_MS. */
-const TRANSIENT = /\b(429|502|503|504)\b|rate limit|too many requests|timed out|timeout|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i;
+const TRANSIENT =
+  /\b(429|502|503|504)\b|rate limit|too many requests|timed out|timeout|fetch failed|ECONNRESET|ETIMEDOUT|EAI_AGAIN|socket hang up/i;
 const RETRY_DELAYS_MS = [10_000, 30_000];
 /** Pause before every call. The public Flare RPC answers 429 when the whole suite runs without one. */
 const CALL_GAP_MS = 300;
@@ -66,6 +68,34 @@ const matches = (got, want) => (isHex(got) && isHex(want) ? got.toLowerCase() ==
 /** Expect the value an earlier step saved under `key`. */
 const from = (key) => (got, c) => matches(got, c[key]);
 const has0x = (got) => isHex(got);
+/** A transaction builder returns an unsigned transaction. It must not broadcast. */
+const prepared = {
+  status: "prepared",
+  "transaction.to": has0x,
+  "transaction.data": has0x,
+  note: (v) => String(v).includes("Not broadcast"),
+};
+
+/** A zeroed proof of `attestationType`, shaped like FdcVerification's Proof tuple. Enough to encode a call; the simulation may revert. */
+function blank(param) {
+  const { type } = param;
+  if (type.endsWith("[]")) return [];
+  if (type.endsWith("]")) {
+    const length = Number(type.slice(type.lastIndexOf("[") + 1, -1));
+    const inner = { ...param, type: type.slice(0, type.lastIndexOf("[")) };
+    return Array.from({ length }, () => blank(inner));
+  }
+  if (type === "tuple") return Object.fromEntries(param.components.map((component) => [component.name, blank(component)]));
+  if (type === "address") return `0x${"0".repeat(40)}`;
+  if (type === "bool") return false;
+  if (type === "string") return "";
+  if (/^bytes\d+$/.test(type)) return `0x${"00".repeat(Number(type.slice(5)))}`;
+  if (type === "bytes") return "0x";
+  if (/^u?int/.test(type)) return "0";
+  throw new Error(`No blank value for ${type}`);
+}
+
+const proofFor = (attestationType) => blank(proofAbiParam(attestationType));
 const big = (v) => BigInt(v ?? 0);
 const pAddress = (owner) => (typeof owner === "string" ? [owner] : (owner?.addresses ?? [])).find((a) => String(a).startsWith("P-"));
 
@@ -108,7 +138,10 @@ async function runStep({ tool: name, args, expect = {}, save = {}, run }, t) {
   for (const [path, want] of Object.entries(expect)) {
     const got = get(result, path);
     const wanted = typeof want === "function" ? "" : `, expected ${JSON.stringify(want)}`;
-    assert.ok(typeof want === "function" ? want(got, ctx) : matches(got, want), `${name}: ${path || "result"} is ${JSON.stringify(got)?.slice(0, 300)}${wanted}`);
+    assert.ok(
+      typeof want === "function" ? want(got, ctx) : matches(got, want),
+      `${name}: ${path || "result"} is ${JSON.stringify(got)?.slice(0, 300)}${wanted}`,
+    );
   }
   for (const [key, source] of Object.entries(save)) {
     ctx[key] = typeof source === "function" ? source(result) : get(result, source);
@@ -137,9 +170,17 @@ async function liveOrFixture(t, name, liveArgs, fixtureArgs, gone) {
 
 /** Keeps a ready proof in ctx.fdc: for a recent FdcHub request if one has a proof, else for the pinned round. */
 async function fdcProof(t) {
-  const logs = await recentLogs({ address: "FdcHub", event: "AttestationRequest(bytes data, uint256 fee)" }, ctx.latest - FINALIZED_DEPTH, 20);
+  const logs = await recentLogs(
+    { address: "FdcHub", event: "AttestationRequest(bytes data, uint256 fee)" },
+    ctx.latest - FINALIZED_DEPTH,
+    20,
+  );
   const requests = logs
-    .map((log) => ({ abiEncodedRequest: log.args?.data, requestTxHash: log.transactionHash, attestationType: hexToString(String(log.args?.data).slice(0, 66), { size: 32 }) }))
+    .map((log) => ({
+      abiEncodedRequest: log.args?.data,
+      requestTxHash: log.transactionHash,
+      attestationType: hexToString(String(log.args?.data).slice(0, 66), { size: 32 }),
+    }))
     .filter((request) => ATTESTATION_TYPES.includes(request.attestationType));
   // Requests the data providers rejected have no proof, so a few are tried.
   for (const request of requests.slice(0, 5)) {
@@ -158,28 +199,83 @@ async function fdcProof(t) {
 async function redemptionRequest(t) {
   const [log] = await recentLogs({ address: "AssetManagerFXRP", event: REDEMPTION_EVENT });
   const live = log?.args?.requestId;
-  await liveOrFixture(t, "fassets_get_redemption_request", live && { redemptionRequestId: live }, { redemptionRequestId: fixtures.redemptionRequestId }, /InvalidRequestId/);
+  await liveOrFixture(
+    t,
+    "fassets_get_redemption_request",
+    live && { redemptionRequestId: live },
+    { redemptionRequestId: fixtures.redemptionRequestId },
+    /InvalidRequestId/,
+  );
 }
 
 async function fccInstruction(t) {
   const [log] = await recentLogs({ network: "coston2", address: "FlareTeeManager", topics: [TEE_INSTRUCTIONS_TOPIC], decode: false });
   const args = (txHash) => ({ txHash, fetchResult: false });
-  await liveOrFixture(t, "fcc_get_instruction", log && args(log.transactionHash), args(fixtures.fccInstructionTx), /not found|No TeeInstructionsSent/i);
+  await liveOrFixture(
+    t,
+    "fcc_get_instruction",
+    log && args(log.transactionHash),
+    args(fixtures.fccInstructionTx),
+    /not found|No TeeInstructionsSent/i,
+  );
+}
+
+/** Builds a reward claim for the first listed provider that still has unclaimed rewards. */
+async function rewardClaim(t) {
+  const listed = await tool("delegation_list_providers", { limit: 100 });
+  for (const provider of listed.providers ?? []) {
+    const state = await call("rewards_get_state", { address: provider.voter });
+    if (!state.ok || !state.value.epochs?.length) continue;
+    const built = await tool("rewards_build_claim", { rewardOwner: provider.voter, from: provider.voter });
+    assert.equal(built.status, "prepared");
+    assert.equal(built.hash, undefined);
+    assert.ok(isHex(built.transaction?.data), "rewards_build_claim returned no transaction data");
+    assert.match(built.note, /Not broadcast/);
+    return t.diagnostic(`claim prepared for ${provider.name ?? provider.voter}`);
+  }
+  return t.skip("no listed FTSO provider has unclaimed rewards");
 }
 
 const steps = [
-  { tool: "network_get_info", expect: { "": (r) => [r].flat().some((n) => n.network === "flare" && n.chainId === 14 && n.nativeCurrency === "FLR" && n.testnet === false) } },
-  { tool: "registry_list_contracts", expect: { registry: FLARE_CONTRACT_REGISTRY }, save: { assetManager: (r) => r.contracts?.find((c) => c.name === "AssetManagerFXRP")?.address } },
+  {
+    tool: "network_get_info",
+    expect: {
+      "": (r) => [r].flat().some((n) => n.network === "flare" && n.chainId === 14 && n.nativeCurrency === "FLR" && n.testnet === false),
+    },
+  },
+  {
+    tool: "registry_list_contracts",
+    expect: { registry: FLARE_CONTRACT_REGISTRY },
+    save: { assetManager: (r) => r.contracts?.find((c) => c.name === "AssetManagerFXRP")?.address },
+  },
   { tool: "registry_get_contract_address", args: { name: "WNat" }, expect: { network: "flare", name: "WNat" }, save: { wnat: "address" } },
   { tool: "registry_get_contract_address", args: { name: "AssetManagerFXRP" }, expect: { address: from("assetManager") } },
   { tool: "chain_get_status", save: { latest: (r) => Number(r.latestBlock?.number) } },
-  { tool: "chain_get_block", args: (c) => ({ block: c.latest - SETTLED_DEPTH, limit: 5 }), save: { txHash: (r) => r.transactions?.[0] ?? fixtures.flareTransactionHash } },
+  {
+    tool: "chain_get_block",
+    args: (c) => ({ block: c.latest - SETTLED_DEPTH, limit: 5 }),
+    save: { txHash: (r) => r.transactions?.[0] ?? fixtures.flareTransactionHash },
+  },
   { tool: "chain_get_transaction", args: (c) => ({ hash: c.txHash }), expect: { hash: from("txHash") } },
-  { tool: "chain_get_logs", args: { address: "WNat", event: "Transfer(address indexed from, address indexed to, uint256 value)", blocks: 30, limit: 5 } },
-  { tool: "contract_explore", args: { contract: "WNat", maxReads: 5 }, expect: { "functions.read": (v) => v?.some((line) => /^\w+\(\)/.test(String(line))) } },
+  {
+    tool: "chain_get_logs",
+    args: { address: "WNat", event: "Transfer(address indexed from, address indexed to, uint256 value)", blocks: 30, limit: 5 },
+  },
+  {
+    tool: "contract_explore",
+    args: { contract: "WNat", maxReads: 5 },
+    expect: { "functions.read": (v) => v?.some((line) => /^\w+\(\)/.test(String(line))) },
+  },
   { tool: "contract_read", args: { contract: "WNat", function: "symbol" }, expect: { result: "WFLR" } },
-  { tool: "fassets_list", expect: { "": (r, c) => r.fassets?.some((f) => f.symbol === "FXRP" && f.decimals === 6 && matches(f.assetManager, c.assetManager)) }, save: { fAsset: (r) => r.fassets?.find((f) => f.symbol === "FXRP")?.fAsset } },
-  { tool: "fassets_get_info", expect: { symbol: "FXRP", decimals: 6, "underlying.symbol": "XRP", assetManager: from("assetManager"), fAsset: from("fAsset") } },
+  {
+    tool: "fassets_list",
+    expect: { "": (r, c) => r.fassets?.some((f) => f.symbol === "FXRP" && f.decimals === 6 && matches(f.assetManager, c.assetManager)) },
+    save: { fAsset: (r) => r.fassets?.find((f) => f.symbol === "FXRP")?.fAsset },
+  },
+  {
+    tool: "fassets_get_info",
+    expect: { symbol: "FXRP", decimals: 6, "underlying.symbol": "XRP", assetManager: from("assetManager"), fAsset: from("fAsset") },
+  },
   { tool: "contract_read", args: (c) => ({ contract: c.fAsset, function: "symbol" }), expect: { result: "FXRP" } },
   { tool: "contract_read", args: (c) => ({ contract: c.fAsset, function: "assetManager" }), expect: { result: from("assetManager") } },
   { tool: "fassets_get_settings" },
@@ -208,35 +304,77 @@ const steps = [
   { tool: "fassets_get_redemption_request", run: redemptionRequest },
   { tool: "fdc_lookup_attestation_type" },
   { tool: "fdc_get_round_status" },
-  { tool: "fdc_prepare_request", args: { attestationType: "AddressValidity", address: XRPL_ADDRESS }, expect: { abiEncodedRequest: has0x } },
+  {
+    tool: "fdc_prepare_request",
+    args: { attestationType: "AddressValidity", address: XRPL_ADDRESS },
+    expect: { abiEncodedRequest: has0x },
+    save: { attestationRequest: "abiEncodedRequest" },
+  },
   { tool: "fdc_prepare_evm_transaction", args: (c) => ({ transactionHash: c.txHash }), expect: { abiEncodedRequest: has0x } },
   // Mainnet Web2Json only accepts the Ignite source, which the server does not use. Coston2 accepts PublicWeb2.
-  { tool: "fdc_prepare_web2json", args: { network: "coston2", url: "https://jsonplaceholder.typicode.com/todos/1", postProcessJq: "{title: .title, id: (.id | tonumber)}", abiSignature: WEB2_ABI }, expect: { abiEncodedRequest: has0x } },
-  { tool: "fdc_decode_web2json", args: { abiEncodedData: encodeAbiParameters([WEB2_ABI], [{ title: "flare", id: 1n }]), abiSignature: WEB2_ABI }, expect: { "decoded.title": "flare", "decoded.id": 1 } },
+  {
+    tool: "fdc_prepare_web2json",
+    args: {
+      network: "coston2",
+      url: "https://jsonplaceholder.typicode.com/todos/1",
+      postProcessJq: "{title: .title, id: (.id | tonumber)}",
+      abiSignature: WEB2_ABI,
+    },
+    expect: { abiEncodedRequest: has0x },
+  },
+  {
+    tool: "fdc_decode_web2json",
+    args: { abiEncodedData: encodeAbiParameters([WEB2_ABI], [{ title: "flare", id: 1n }]), abiSignature: WEB2_ABI },
+    expect: { "decoded.title": "flare", "decoded.id": 1 },
+  },
   { tool: "fdc_get_proof", run: fdcProof },
   { tool: "fdc_verify_proof", args: (c) => c.fdc, expect: { valid: true } },
   { tool: "ftso_list_feeds" },
   { tool: "ftso_feed_id", args: { feed: "FLR/USD" }, expect: { name: "FLR/USD", feedId: has0x }, save: { feedId: "feedId" } },
   { tool: "ftso_lookup_feed", args: { feed: "FLR/USD" }, expect: { feedId: from("feedId") } },
-  { tool: "ftso_get_feeds", args: { feeds: ["FLR/USD"] }, expect: { "feeds.0.feedId": from("feedId"), "feeds.0.price": (v) => Number(v) > 0 } },
+  {
+    tool: "ftso_get_feeds",
+    args: { feeds: ["FLR/USD"] },
+    expect: { "feeds.0.feedId": from("feedId"), "feeds.0.price": (v) => Number(v) > 0 },
+  },
   { tool: "ftso_get_cross_rate", args: { base: "BTC", quote: "ETH" } },
   { tool: "ftso_get_anchor_feeds", args: { feeds: ["FLR/USD"] } },
   { tool: "ftso_get_volatility_incentive" },
   { tool: "rng_get_random_number" },
   { tool: "sa_get_info" },
   { tool: "sa_get_account", args: { address: ACCOUNT } },
-  { tool: "sa_encode_instruction", args: { instruction: "fxrp_transfer", amount: "1", recipient: ACCOUNT }, expect: { "decoded.instruction": "fxrp_transfer", "decoded.recipient": ACCOUNT, "decoded.value": 1_000_000 }, save: { instruction: "paymentReference" } },
-  { tool: "sa_decode_instruction", args: (c) => ({ data: c.instruction }), expect: { instruction: "fxrp_transfer", recipient: ACCOUNT, value: 1_000_000 } },
-  { tool: "sa_build_custom_instruction", args: (c) => ({ xrplAddress: XRPL_ADDRESS, calls: [{ target: c.wnat, signature: "symbol() view returns (string)" }] }) },
+  {
+    tool: "sa_encode_instruction",
+    args: { instruction: "fxrp_transfer", amount: "1", recipient: ACCOUNT },
+    expect: { "decoded.instruction": "fxrp_transfer", "decoded.recipient": ACCOUNT, "decoded.value": 1_000_000 },
+    save: { instruction: "paymentReference" },
+  },
+  {
+    tool: "sa_decode_instruction",
+    args: (c) => ({ data: c.instruction }),
+    expect: { instruction: "fxrp_transfer", recipient: ACCOUNT, value: 1_000_000 },
+  },
+  {
+    tool: "sa_build_custom_instruction",
+    args: (c) => ({ xrplAddress: XRPL_ADDRESS, calls: [{ target: c.wnat, signature: "symbol() view returns (string)" }] }),
+  },
   { tool: "sa_build_recovery_instruction", args: { xrplAddress: XRPL_ADDRESS, kind: "fast_forward_nonce" } },
   { tool: "sa_check_transaction", args: { transactionId: ZERO_TX } },
-  { tool: "wnat_get_balance", args: { address: ACCOUNT }, expect: { wNat: from("wnat"), "wrapped.formatted": (v) => String(v).endsWith(" WFLR") } },
-  { tool: "delegation_list_providers", args: { limit: 1 } },
+  {
+    tool: "wnat_get_balance",
+    args: { address: ACCOUNT },
+    expect: { wNat: from("wnat"), "wrapped.formatted": (v) => String(v).endsWith(" WFLR") },
+  },
+  { tool: "delegation_list_providers", args: { limit: 1 }, save: { delegate: "providers.0.delegationAddress" } },
   { tool: "delegation_get_status", args: { address: ACCOUNT } },
   { tool: "rewards_get_state", args: { address: ACCOUNT } },
   { tool: "staking_get_stakes", args: { address: ACCOUNT } },
   { tool: "pchain_get_validators", args: { limit: 1 }, save: { nodeId: "validators.0.nodeId" } },
-  { tool: "pchain_get_validator", args: (c) => ({ nodeId: c.nodeId, delegatorLimit: 1 }), save: { pAddress: (r) => pAddress(r.validationRewardOwner) ?? pAddress(r.delegators?.[0]?.rewardOwner) } },
+  {
+    tool: "pchain_get_validator",
+    args: (c) => ({ nodeId: c.nodeId, delegatorLimit: 1 }),
+    save: { pAddress: (r) => pAddress(r.validationRewardOwner) ?? pAddress(r.delegators?.[0]?.rewardOwner) },
+  },
   { tool: "pchain_get_balance", args: (c) => ({ addresses: [c.pAddress] }) },
   { tool: "governance_list_proposals", args: { series: "FIP" }, save: { proposalId: "proposals.0.id" } },
   { tool: "governance_get_proposal", args: (c) => ({ id: c.proposalId }) },
@@ -249,6 +387,37 @@ const steps = [
   { tool: "fcc_get_tee_machine", args: (c) => ({ teeId: c.teeId }) },
   { tool: "fcc_get_operation_fee", args: { opType: "GREETING", opCommand: "SAY_HELLO" } },
   { tool: "fcc_get_instruction", run: fccInstruction },
+  { tool: "fassets_build_execute_minting", args: { proof: proofFor("XRPPayment"), from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_mark_unblocked_minting_allowed", args: { transactionId: ZERO_TX, from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_reserve_minting_tag", args: { from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_set_minting_tag_recipient", args: { tagId: "0", recipient: ACCOUNT, from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_set_minting_tag_executor", args: { tagId: "0", executor: ACCOUNT, from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_transfer_minting_tag", args: { tagId: "0", to: ACCOUNT, from: ACCOUNT }, expect: prepared },
+  { tool: "fassets_build_legacy_reserve_collateral", args: (c) => ({ lots: 1, agentVault: c.agent, from: ACCOUNT }), expect: prepared },
+  {
+    tool: "fassets_build_legacy_execute_minting",
+    args: { collateralReservationId: "1", proof: proofFor("Payment"), from: ACCOUNT },
+    expect: prepared,
+  },
+  { tool: "fassets_build_redeem", args: { underlyingAddress: XRPL_ADDRESS, lots: 1, from: ACCOUNT }, expect: prepared },
+  {
+    tool: "fassets_build_redemption_payment_default",
+    args: { redemptionRequestId: "1", attestationType: "XRPPaymentNonexistence", proof: proofFor("XRPPaymentNonexistence"), from: ACCOUNT },
+    expect: prepared,
+  },
+  { tool: "fassets_build_transfer", args: { to: ACCOUNT, amount: "1", from: ACCOUNT }, expect: prepared },
+  { tool: "fdc_build_attestation_request", args: (c) => ({ abiEncodedRequest: c.attestationRequest, from: ACCOUNT }), expect: prepared },
+  { tool: "ftso_build_volatility_incentive", args: { from: ACCOUNT }, expect: prepared },
+  { tool: "sa_build_executor_transaction", args: { proof: proofFor("XRPPayment"), data: "0x", from: ACCOUNT }, expect: prepared },
+  { tool: "wnat_build_wrap", args: { amount: "1", from: ACCOUNT }, expect: prepared },
+  { tool: "wnat_build_unwrap", args: { amount: "1", from: ACCOUNT }, expect: prepared },
+  {
+    tool: "delegation_build_delegate",
+    args: (c) => ({ delegations: [{ to: c.delegate, percent: "100" }], from: ACCOUNT }),
+    expect: prepared,
+  },
+  { tool: "delegation_build_undelegate_all", args: { from: ACCOUNT }, expect: prepared },
+  { tool: "rewards_build_claim", run: rewardClaim },
 ];
 
 /** [tool, arguments, phrase the error must contain]. A success here fails the run. */
@@ -269,7 +438,14 @@ const rejections = [
 ];
 
 /** Listed names a catalog call must include. */
-const RESOURCES = ["networks://index", "contracts://flare", "feeds://flare", "fdc://attestation-types", "proposals://index", "fdc://attestation-types/Web2Json"];
+const RESOURCES = [
+  "networks://index",
+  "contracts://flare",
+  "feeds://flare",
+  "fdc://attestation-types",
+  "proposals://index",
+  "fdc://attestation-types/Web2Json",
+];
 const PROMPTS = ["mint-fxrp", "redeem-fxrp", "fdc-attest-web2json", "delegate-and-claim", "choose-validator"];
 const missing = (wanted, listed) => wanted.filter((name) => !listed.includes(name));
 
@@ -283,28 +459,43 @@ after(() => client?.close());
 describe("catalog", () => {
   it("initialize reports flare-mcp", () => assert.equal(client.getServerVersion()?.name, "flare-mcp"));
 
-  it("read-only tools match the steps table, write tools are listed", async () => {
+  it("every tool is read-only and matches the steps table", async () => {
     const { tools } = await client.listTools();
     for (const entry of tools) {
-      assert.equal(typeof entry.annotations?.readOnlyHint, "boolean", `${entry.name} is missing a boolean readOnlyHint`);
+      assert.equal(entry.annotations?.readOnlyHint, true, `${entry.name} is not read-only`);
       assert.equal(entry.inputSchema?.type, "object", `${entry.name} inputSchema is not an object schema`);
+      assert.equal(entry.inputSchema?.properties?.execute, undefined, `${entry.name} exposes execute`);
     }
-    const reads = tools.filter((entry) => entry.annotations.readOnlyHint).map((entry) => entry.name);
+    const names = tools.map((entry) => entry.name);
     const planned = steps.map((step) => step.tool);
-    assert.ok(tools.length > reads.length, "expected write tools to be listed");
-    assert.deepEqual(missing(reads, planned), [], "read-only tools with no row in steps");
-    assert.deepEqual(missing(planned, reads), [], "rows for tools the server does not list as read-only");
+    assert.deepEqual(missing(names, planned), [], "tools with no row in steps");
+    assert.deepEqual(missing(planned, names), [], "rows for tools the server does not list");
   });
 
   it("resources are listed and readable", async () => {
     const { resources } = await client.listResources();
-    assert.deepEqual(missing(RESOURCES, resources.map((resource) => resource.uri)), [], "resources/list is missing entries");
-    for (const uri of ["networks://index", "fdc://attestation-types/Web2Json"]) JSON.parse((await client.readResource({ uri })).contents[0].text);
+    assert.deepEqual(
+      missing(
+        RESOURCES,
+        resources.map((resource) => resource.uri),
+      ),
+      [],
+      "resources/list is missing entries",
+    );
+    for (const uri of ["networks://index", "fdc://attestation-types/Web2Json"])
+      JSON.parse((await client.readResource({ uri })).contents[0].text);
   });
 
   it("prompts are listed and mint-fxrp returns messages", async () => {
     const { prompts } = await client.listPrompts();
-    assert.deepEqual(missing(PROMPTS, prompts.map((prompt) => prompt.name)), [], "prompts/list is missing entries");
+    assert.deepEqual(
+      missing(
+        PROMPTS,
+        prompts.map((prompt) => prompt.name),
+      ),
+      [],
+      "prompts/list is missing entries",
+    );
     assert.ok((await client.getPrompt({ name: "mint-fxrp" })).messages?.length, "prompts/get mint-fxrp returned no messages");
   });
 });
@@ -342,11 +533,18 @@ describe("http", () => {
         health = await fetch(`http://127.0.0.1:${port}/health`).catch(() => sleep(200));
       }
       assert.equal(health?.status, 200, "GET /health did not return 200");
-      assert.equal((await health.json()).status, "ok");
+      const body = await health.json();
+      assert.equal(body.status, "ok");
+      assert.equal(body.readOnly, true);
       await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
-      assert.ok((await remote.listTools()).tools.length, "http tools/list returned no tools");
+      const { tools } = await remote.listTools();
+      assert.ok(tools.length, "http tools/list returned no tools");
+      for (const tool of tools) {
+        assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} is not read-only over HTTP`);
+        assert.equal(tool.inputSchema?.properties?.execute, undefined, `${tool.name} exposes execute over HTTP`);
+      }
     } finally {
-      await remote.close().catch(() => { });
+      await remote.close().catch(() => {});
       child.kill("SIGKILL");
     }
   });
