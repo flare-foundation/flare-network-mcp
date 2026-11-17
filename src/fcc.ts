@@ -105,7 +105,8 @@ const MAX_PROXY_BODY = 256 * 1024;
 
 /**
  * Non-global addresses. `::ffff:0:0/96` is not listed here: Node treats an IPv4 check as mapped,
- * so that prefix would block every public IPv4 address. Mapped addresses are unwrapped and checked as IPv4.
+ * so that prefix would block every public IPv4 address. An IPv6 check of a mapped address still
+ * matches the IPv4 rules below.
  */
 const blockedAddresses = new BlockList();
 for (const [address, prefix] of [
@@ -143,9 +144,6 @@ for (const [address, prefix] of [
   blockedAddresses.addSubnet(address, prefix, "ipv6");
 }
 
-const ipv4Mapped = new BlockList();
-ipv4Mapped.addSubnet("::ffff:0:0", 96, "ipv6");
-
 const blockedHost = /^(localhost|metadata\.goog)$|\.(localhost|local|localdomain|internal|cluster\.local|home\.arpa|onion)$/i;
 
 function refuseProxy(host: string, resolved = false): never {
@@ -157,56 +155,11 @@ function refuseProxy(host: string, resolved = false): never {
   );
 }
 
-/** Last 4 bytes of an IPv4-mapped IPv6 address, or null when it is not mapped. */
-function ipv4FromMapped(address: string): string | null {
-  if (isIP(address) !== 6 || !ipv4Mapped.check(address, "ipv6")) return null;
-  const bytes = ipv6Bytes(address);
-  if (!bytes) refuseProxy(address);
-  return `${bytes[12]}.${bytes[13]}.${bytes[14]}.${bytes[15]}`;
-}
-
-function ipv6Bytes(address: string): Buffer | null {
-  const halves = address.toLowerCase().split("::");
-  if (halves.length > 2) return null;
-  const parseSide = (side: string): number[] | null => {
-    if (!side) return [];
-    const parts = side.split(":");
-    const groups: number[] = [];
-    for (let i = 0; i < parts.length; i++) {
-      const part = parts[i] ?? "";
-      if (part.includes(".")) {
-        if (i !== parts.length - 1) return null;
-        const nums = part.split(".").map(Number);
-        if (nums.length !== 4 || nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
-        groups.push(((nums[0] ?? 0) << 8) | (nums[1] ?? 0), ((nums[2] ?? 0) << 8) | (nums[3] ?? 0));
-      } else if (!/^[0-9a-f]{1,4}$/.test(part)) {
-        return null;
-      } else {
-        groups.push(Number.parseInt(part, 16));
-      }
-    }
-    return groups;
-  };
-  const head = parseSide(halves[0] ?? "");
-  const tail = parseSide(halves[1] ?? "");
-  if (!head || !tail) return null;
-  const missing = 8 - head.length - tail.length;
-  if (halves.length === 1 ? head.length !== 8 : missing < 0) return null;
-  const groups = halves.length === 1 ? head : [...head, ...Array<number>(missing).fill(0), ...tail];
-  if (groups.length !== 8 || groups.some((group) => group < 0 || group > 0xffff)) return null;
-  const bytes = Buffer.alloc(16);
-  groups.forEach((group, i) => bytes.writeUInt16BE(group, i * 2));
-  return bytes;
-}
-
 function publicAddress(address: string, host: string): { address: string; family: 4 | 6 } {
-  const mapped = ipv4FromMapped(address);
-  const ip = mapped ?? address;
-  const version = isIP(ip);
+  const version = isIP(address);
   if (version !== 4 && version !== 6) refuseProxy(host);
-  const family = version === 4 ? "ipv4" : "ipv6";
-  if (blockedAddresses.check(ip, family)) refuseProxy(host, host !== ip && host !== address);
-  return { address: ip, family: version };
+  if (blockedAddresses.check(address, version === 4 ? "ipv4" : "ipv6")) refuseProxy(host, host !== address);
+  return { address, family: version };
 }
 
 function proxyHost(hostname: string): string {
