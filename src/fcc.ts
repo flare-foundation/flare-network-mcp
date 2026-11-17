@@ -239,8 +239,6 @@ function proxyTarget(base: string, path: string): URL {
     throw new Error("TEE proxy URL path is not allowed.");
   }
   url.pathname = `${prefix}${path}`;
-  url.search = "";
-  url.hash = "";
   return url;
 }
 
