@@ -104,7 +104,8 @@ export async function describeTeeMachine(network: NetworkName, teeId: Address) {
 const MAX_PROXY_BODY = 256 * 1024;
 
 /**
- * Non-global addresses. `::ffff:0:0/96` is not listed here: Node treats an IPv4 check as mapped,
+ * Non-global addresses. `::/96` is the unspecified address, loopback, and the deprecated
+ * IPv4-compatible range. `::ffff:0:0/96` is not listed here: Node treats an IPv4 check as mapped,
  * so that prefix would block every public IPv4 address. An IPv6 check of a mapped address still
  * matches the IPv4 rules below.
  */
@@ -128,8 +129,7 @@ for (const [address, prefix] of [
   blockedAddresses.addSubnet(address, prefix, "ipv4");
 }
 for (const [address, prefix] of [
-  ["::", 128],
-  ["::1", 128],
+  ["::", 96],
   ["64:ff9b::", 96],
   ["64:ff9b:1::", 48],
   ["100::", 64],
