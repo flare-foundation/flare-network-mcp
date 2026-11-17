@@ -9,12 +9,12 @@ import { writeContract } from "../tx.js";
 import {
   addressParam,
   decimalAmountParam,
-  executeParam,
   fromParam,
   networkParam,
   optionalAddressParam,
   readAnnotations,
-  writeAnnotations,
+  txAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 
 /** WNat address plus the native and wrapped symbols (FLR/WFLR, SGB/WSGB, C2FLR/WC2FLR, …). */
@@ -57,22 +57,21 @@ export function registerWNatTools(server: McpServer) {
   );
 
   server.registerTool(
-    "wnat_wrap",
+    "wnat_build_wrap",
     {
-      title: "Wrapped native: wrap",
+      title: "Build wrap transaction",
       description:
         "Wrap native FLR/SGB/C2FLR into WFLR/WSGB/WC2FLR 1:1 with WNat.deposit() (or depositTo(recipient)). Keep some native balance for gas. " +
-        "Write operation: returns an unsigned tx unless execute=true.",
+        unsignedTxSentence,
       inputSchema: {
         network: networkParam,
         amount: decimalAmountParam('Native amount to wrap, e.g. "100"'),
         recipient: optionalAddressParam("Credit the wrapped tokens to this address instead of the sender (depositTo)"),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, amount: amountStr, recipient, execute, from }) => {
+    handler(async ({ network, amount: amountStr, recipient, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
       const value = parseEther(amountStr);
       if (value === 0n) throw new Error("Amount must be greater than 0.");
@@ -87,7 +86,7 @@ export function registerWNatTools(server: McpServer) {
         summary.nativeBalance = amount(balance, 18, native);
         if (balance <= value) summary.warning = `Wrapping leaves no ${native} for gas.`;
       }
-      const common = { network: cfg.name, address, abi: wnat.abi, value, execute, from, summary } as const;
+      const common = { network: cfg.name, address, abi: wnat.abi, value, from, summary } as const;
       return recipient
         ? writeContract({ ...common, functionName: "depositTo", args: [recipient] })
         : writeContract({ ...common, functionName: "deposit", args: [] });
@@ -95,21 +94,20 @@ export function registerWNatTools(server: McpServer) {
   );
 
   server.registerTool(
-    "wnat_unwrap",
+    "wnat_build_unwrap",
     {
-      title: "Wrapped native: unwrap",
+      title: "Build unwrap transaction",
       description:
         "Unwrap WFLR/WSGB/WC2FLR back to native 1:1 with WNat.withdraw(amount). Unwrapping lowers vote power, and so FTSO delegation rewards, from the next vote power block. " +
-        "Write operation: returns an unsigned tx unless execute=true.",
+        unsignedTxSentence,
       inputSchema: {
         network: networkParam,
         amount: decimalAmountParam('Wrapped amount to unwrap, e.g. "100". Omit to unwrap the whole balance of the sender.').optional(),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, amount: amountStr, execute, from }) => {
+    handler(async ({ network, amount: amountStr, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
       const sender: Address | undefined = getAccount()?.address ?? from;
       const balance = sender
@@ -118,7 +116,7 @@ export function registerWNatTools(server: McpServer) {
       let value: bigint;
       if (amountStr) value = parseEther(amountStr);
       else if (balance !== undefined) value = balance;
-      else throw new Error("Pass amount, or pass from (or configure a signer) to unwrap the whole balance.");
+      else throw new Error("Pass amount, or pass from to unwrap the whole balance.");
       if (value === 0n) throw new Error("Nothing to unwrap.");
       return writeContract({
         network: cfg.name,
@@ -126,7 +124,6 @@ export function registerWNatTools(server: McpServer) {
         abi: wnat.abi,
         functionName: "withdraw",
         args: [value],
-        execute,
         from,
         summary: {
           unwrap: amount(value, 18, symbol),

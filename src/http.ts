@@ -50,7 +50,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
  *
  * Safety defaults:
  * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
- * - Signing is off. Callers get unsigned transactions to sign in their own wallets
+ * - Read-only on every transport, including Nook. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
  */
 export async function startHttpServer() {
   const host = env("HOST") ?? "127.0.0.1";
@@ -69,7 +69,7 @@ export async function startHttpServer() {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (url.pathname === "/health" && req.method === "GET") {
-      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount() });
+      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
       return;
     }
     if (url.pathname !== path) {
@@ -112,7 +112,7 @@ export async function startHttpServer() {
   await new Promise<void>((resolve) => httpServer.listen(port, host, resolve));
   const signer = getAccount();
   console.error(
-    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, signer ${signer ? signer.address : "none — read/prepare only"})`,
+    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, read-only, signer ${signer ? signer.address : "none"})`,
   );
 
   const shutdown = () => httpServer.close(() => process.exit(0));

@@ -45,14 +45,14 @@ import { coerceToAbi } from "../fdc.js";
 import {
   addressParam,
   decimalAmountParam,
-  executeParam,
   fromParam,
   hexParam,
   networkParam,
   proofParam,
   readAnnotations,
+  txAnnotations,
   uintParam,
-  writeAnnotations,
+  unsignedTxSentence,
 } from "./common.js";
 
 const saNetworkParam = networkParam.describe(
@@ -417,8 +417,8 @@ export function registerSmartAccountTools(server: McpServer) {
           paymentBreakdown: payment.breakdown,
           nextSteps:
             variant === "fe"
-              ? "1) Send the XRPL Payment. 2) The executor proves it (fdc_prepare_request XRPPayment → fdc_request_attestation → fdc_get_proof) and calls sa_execute_custom_instruction with the proof and userOpData."
-              : "1) Send the XRPL Payment. 2) Any executor proves it with FDC and calls fassets_execute_minting (executeDirectMinting) with the proof.",
+              ? "1) Send the XRPL Payment. 2) The executor proves it (fdc_prepare_request XRPPayment → fdc_build_attestation_request → fdc_get_proof) and calls sa_build_executor_transaction with the proof and userOpData."
+              : "1) Send the XRPL Payment. 2) Any executor proves it with FDC and calls fassets_build_execute_minting (executeDirectMinting) with the proof.",
           warnings,
         };
       },
@@ -464,7 +464,7 @@ export function registerSmartAccountTools(server: McpServer) {
         memoData = encodeSkipMemo(walletId, executorFeeUBA, targetTxId);
         out.targetTxId = targetTxId;
         out.nextSteps =
-          "1) Send the XRPL Payment. 2) The executor calls sa_execute_custom_instruction with the recovery proof and data 0x (emits IgnoreMemoSet). " +
+          "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with the recovery proof and data 0x (emits IgnoreMemoSet). " +
           "3) The executor re-submits the stuck payment's proof (0xFE: with the original userOpData; 0xFF: data 0x); FXRP is minted without running the old user operation.";
       } else {
         const current = await client.readContract({ ...mac, functionName: "getNonce", args: [personalAccount] });
@@ -478,7 +478,7 @@ export function registerSmartAccountTools(server: McpServer) {
         memoData = encodeFastForwardNonce(walletId, executorFeeUBA, target);
         Object.assign(out, { currentNonce: current, newNonce: target });
         out.nextSteps =
-          "1) Send the XRPL Payment. 2) The executor calls sa_execute_custom_instruction with its proof and data 0x (emits NonceIncreased). 3) Build the next custom instruction with the new nonce.";
+          "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with its proof and data 0x (emits NonceIncreased). 3) Build the next custom instruction with the new nonce.";
       }
       const payment = await coreVaultPayment(cfg.name, netMintAmount);
       return {
@@ -491,23 +491,22 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   server.registerTool(
-    "sa_execute_custom_instruction",
+    "sa_build_executor_transaction",
     {
-      title: "Smart Accounts: execute custom instruction (executor)",
+      title: "Build Smart Accounts executor transaction",
       description:
         "Executor side of a 0xFE custom instruction or 0xE0/0xE1 recovery: AssetManager.executeDirectMintingWithData(XRPPayment proof, data). Mints FXRP to the personal account and atomically runs the user operation " +
-        "(data = userOpData from sa_build_custom_instruction; 0x for recovery memos). value must cover the sum of call values. Returns an unsigned tx unless execute=true.",
+        `(data = userOpData from sa_build_custom_instruction; 0x for recovery memos). value must cover the sum of call values. ${unsignedTxSentence}`,
       inputSchema: {
         network: saNetworkParam,
         proof: proofParam,
         data: hexParam("userOpData (abi.encode(PackedUserOperation)) or 0x"),
         value: decimalAmountParam("Native value to attach = sum of call values (default 0)").optional(),
-        execute: executeParam,
         from: fromParam,
       },
-      annotations: writeAnnotations,
+      annotations: txAnnotations,
     },
-    handler(async ({ network, proof, data, value, execute, from }) => {
+    handler(async ({ network, proof, data, value, from }) => {
       const cfg = getNetworkConfig(network);
       const ctx = await getFAsset(cfg.name, "FXRP");
       // The function plus MasterAccountController memo errors/events, so reverts like InvalidNonce decode by name.
@@ -525,7 +524,6 @@ export function registerSmartAccountTools(server: McpServer) {
         functionName: "executeDirectMintingWithData",
         args: [proofArg, data],
         value: value ? parseUnits(value, 18) : 0n,
-        execute,
         from,
         summary: { assetManager: ctx.assetManager, dataBytes: size(data) },
       });
