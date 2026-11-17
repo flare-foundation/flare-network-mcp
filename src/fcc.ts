@@ -212,8 +212,6 @@ function publicAddress(address: string, host: string): { address: string; family
 function proxyHost(hostname: string): string {
   let host = hostname.toLowerCase();
   if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
-  const zone = host.indexOf("%");
-  if (zone !== -1) host = host.slice(0, zone);
   if (host.endsWith(".")) host = host.slice(0, -1);
   if (!host || (!isIP(host) && (!host.includes(".") || blockedHost.test(host) || host.split(".").some((label) => label === "")))) {
     refuseProxy(host || hostname);
