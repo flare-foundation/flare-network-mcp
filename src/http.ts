@@ -72,7 +72,8 @@ export async function startHttpServer() {
       json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
       return;
     }
-    if (url.pathname !== path) {
+    // "/" too, so a client configured with just the host (https://mcp.flare.network) works.
+    if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
       return;
     }
