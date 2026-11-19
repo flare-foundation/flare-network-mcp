@@ -26,7 +26,7 @@ export function createServer(): McpServer {
     {
       instructions: [
         "Tools for the Flare network. Contract addresses are always resolved at runtime from the FlareContractRegistry; never hardcode them.",
-        "Docs: docs_search finds Flare Developer Hub pages, then docs_fetch reads the page. Search the docs before describing a flow from memory.",
+        "Docs: docs_search ranks Developer Hub sections with BM25 (heading, title, and text) and returns a link with a #anchor. docs_fetch reads that section when you pass the link or its anchor, or the whole page otherwise. Search the docs before describing a flow from memory.",
         `Default network: ${DEFAULT_NETWORK}${DEFAULT_NETWORK === "flare" ? " (mainnet)" : ""}. Pass network=coston2 for the Flare testnet, or network=flare for mainnet.`,
         "Chain: chain_get_status (RPC health, latest block, gas, FSP round), chain_get_block, chain_get_transaction (receipt + decoded method, logs and revert reason), chain_get_logs (filter by contract/event; chunked to the RPC's 30-block limit).",
         "Contracts: contract_explore (any address or registry name: verification, proxy/diamond implementations, token info, functions with selectors, current state) → contract_read (eth_call any function, ABI from the explorer or a passed signature).",

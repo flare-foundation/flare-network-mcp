@@ -208,6 +208,24 @@ async function redemptionRequest(t) {
   );
 }
 
+/** Section search: explicit anchor, the #anchor on the result URL, and the whole page without one. */
+async function docsSection() {
+  const section = await tool("docs_fetch", { url: ctx.docUrl, section: ctx.docSection });
+  assert.equal(section.section, "proof-based-flow-payment-reference");
+  assert.ok(section.words > 20 && section.words < 500, `section is ${section.words} words`);
+  assert.match(section.markdown, /payment reference/);
+  assert.ok(section.markdown.length < 8000, `section markdown is ${section.markdown.length} characters`);
+
+  const viaHash = await tool("docs_fetch", { url: ctx.docUrl });
+  assert.equal(viaHash.section, section.section);
+  assert.equal(viaHash.markdown, section.markdown);
+
+  const page = await tool("docs_fetch", { url: String(ctx.docUrl).split("#")[0] });
+  assert.equal(page.section, undefined);
+  assert.ok(page.markdown.length > section.markdown.length, "the page should be longer than one section");
+  assert.match(page.markdown, /Dispatch on Flare/);
+}
+
 async function fccInstruction(t) {
   const [log] = await recentLogs({ network: "coston2", address: "FlareTeeManager", topics: [TEE_INSTRUCTIONS_TOPIC], decode: false });
   const args = (txHash) => ({ txHash, fetchResult: false });
@@ -378,8 +396,19 @@ const steps = [
   { tool: "pchain_get_balance", args: (c) => ({ addresses: [c.pAddress] }) },
   { tool: "governance_list_proposals", args: { series: "FIP" }, save: { proposalId: "proposals.0.id" } },
   { tool: "governance_get_proposal", args: (c) => ({ id: c.proposalId }) },
-  { tool: "docs_search", args: { query: "FTSO", limit: 1 }, save: { docUrl: "results.0.url" } },
-  { tool: "docs_fetch", args: (c) => ({ url: c.docUrl }) },
+  {
+    tool: "docs_search",
+    args: { query: "proof-based flow", limit: 5 },
+    expect: {
+      "results.0.section": "proof-based-flow-payment-reference",
+      "results.0.url": (v) => String(v).includes("/smart-accounts/overview#proof-based-flow-payment-reference"),
+      "results.0.words": (v) => Number(v) > 20 && Number(v) < 500,
+      "results.0.heading": (v) => Array.isArray(v) && v.some((part) => String(part).toLowerCase().includes("proof-based")),
+      "results.0.excerpt": (v) => typeof v === "string" && v.toLowerCase().includes("payment reference"),
+    },
+    save: { docUrl: "results.0.url", docSection: "results.0.section" },
+  },
+  { tool: "docs_fetch", run: docsSection },
   { tool: "fcc_get_info" },
   { tool: "fcc_list_extensions", args: { limit: 5 }, save: { extensionId: "extensions.0.extensionId" } },
   { tool: "fcc_get_extension", args: (c) => ({ extensionId: c.extensionId }) },
@@ -432,6 +461,7 @@ const rejections = [
   ["contract_read", { contract: "WNat", function: "notAFunction" }, /No function .*notAFunction/],
   ["ftso_lookup_feed", { feed: "NOTAFEEDZZZ" }, /is not an FTSO feed/],
   ["docs_fetch", { url: "https://example.com" }, /Only https:\/\/dev\.flare\.network/],
+  ["docs_fetch", { url: "https://dev.flare.network/smart-accounts/overview", section: "not-a-real-section" }, /No section "not-a-real-section"/],
   ["governance_get_proposal", { id: "nope" }, /Invalid proposal id/],
   ["sa_encode_instruction", { instruction: "fxrp_transfer", amount: "1" }, /fxrp_transfer needs recipient/],
   ["fcc_get_info", { network: "flare" }, /FCC is not deployed on flare/],

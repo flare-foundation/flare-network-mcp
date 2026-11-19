@@ -134,7 +134,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 - `README.md` is for operators: what the server is, how to run it, and the tool catalog. Keep the Flare logo, the short description, and the Overview section at the top.
 - When a tool's behavior changes, update its README row in the same change. The catalog is the contract clients are told about.
-- Search the Flare Developer Hub (`docs_search`, then `docs_fetch`) before describing a protocol flow from memory. Prefer the hub over invented addresses or deprecated State Connector terminology.
+- Search the Flare Developer Hub (`docs_search`, then `docs_fetch` on the section it returns) before describing a protocol flow from memory. Prefer the hub over invented addresses or deprecated State Connector terminology.
 
 ## agents: typescript
 
