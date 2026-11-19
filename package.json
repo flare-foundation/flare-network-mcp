@@ -34,10 +34,14 @@
     "@modelcontextprotocol/sdk": "^1.32.1",
     "@tanstack/query-core": "5.106.1",
     "@tanstack/react-query": "5.106.1",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-gfm": "^3.1.0",
+    "micromark-extension-gfm": "^3.0.0",
     "viem": "^2.57.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@types/mdast": "^4.0.4",
     "@types/node": "^26.6.5",
     "oxlint": "^1.91.0",
     "prettier": "^3.9.10",
