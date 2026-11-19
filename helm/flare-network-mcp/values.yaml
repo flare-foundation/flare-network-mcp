@@ -1,6 +1,6 @@
 image:
   repository: "placeholder" # set per env in values.<env>.yaml
-  tag: "v1.0.1"
+  tag: "v1.0.2"
 
 replicas: 1
 
