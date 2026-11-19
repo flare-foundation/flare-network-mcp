@@ -410,7 +410,7 @@ These read the P-chain API (`https://<network>-api.flare.network/ext/P`, overrid
 | `docs_search` | Search Developer Hub sections. BM25 ranks the heading path (×3), page title (×2), and section text (×1). Each hit is a heading path, a link with a `#anchor`, a word count, and an excerpt |
 | `docs_fetch` | Read one page as Markdown, or one section when `section` or a `#anchor` is set. A URL without `.md` is fetched as its Markdown twin |
 
-Both tools read the live site at `https://dev.flare.network`. Search fetches every Markdown page linked from `llms.txt`, splits it on headings, and keeps that section index until the SHA-256 of `llms.txt` changes or a day passes. Each search revalidates `llms.txt`. `docs_fetch` always loads the current page, and returns only the requested section when one is named.
+Both tools read the live site at `https://dev.flare.network`. Search fetches every Markdown page linked from `llms.txt`, splits it on headings, and keeps that section index in memory. Each search revalidates `llms.txt`. When its SHA-256 changes or the index is a day old, the index is rebuilt in the background and searches answer from the old one until the new one is ready. A failed rebuild is retried after five minutes. Only the first search after a start waits for the build. `docs_fetch` always loads the current page, and returns only the requested section when one is named. If the hub is rate limiting for more than 20 seconds, `docs_fetch` returns an error that says when to try again instead of waiting.
 
 ### Governance proposals
 

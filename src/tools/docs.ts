@@ -14,7 +14,7 @@ export function registerDocsTools(server: McpServer) {
         "Ranks every section with BM25 (heading path ×3, page title ×2, section text ×1). " +
         "Each result has a heading path, a link with a #anchor, a word count, and an excerpt. " +
         "Pass that link, or its section anchor, to docs_fetch to read the section rather than the whole page. " +
-        "The section index is rebuilt when the SHA-256 of llms.txt changes, or after a day.",
+        "The section index is rebuilt in the background when the SHA-256 of llms.txt changes, or after a day.",
       inputSchema: {
         query: z.string().min(1).describe('Search text, e.g. "proof-based flow" or "FTSO price feeds"'),
         limit: z.number().int().min(1).max(20).optional().describe("Maximum number of sections to return (default 5)"),
