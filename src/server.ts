@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { DEFAULT_NETWORK } from "./config.js";
+import { instrumentTools } from "./metrics.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { enableToolAliases } from "./tools/aliases.js";
@@ -46,7 +47,8 @@ export function createServer(): McpServer {
     },
   );
 
-  // Before any tool registration: wraps the tools/call handler McpServer installs on the first one.
+  // Before any tool registration: counts and times each tool, and wraps the tools/call handler McpServer installs on the first one.
+  instrumentTools(server);
   enableToolAliases(server);
 
   registerRegistryTools(server);

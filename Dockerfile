@@ -1,4 +1,4 @@
-FROM node:24-trixie-slim@sha256:173f125896c3b47ddf056734c7ea789d04595a6a08769a8f78e0df642781fb66 AS build
+FROM node:24-trixie-slim@sha256:af02d57b57719b9657a45199a79264a9437940cd55b3c7b3fc99615654f124a0 AS build
 # checkov:skip=CKV_DOCKER_2
 WORKDIR /app
 # pnpm prune asks before removing node_modules without this
@@ -10,7 +10,7 @@ COPY tsconfig.json ./
 COPY src ./src
 RUN pnpm run build && pnpm prune --prod
 
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:9eeb7f5887d0e239e78264b06f7f11d2e14be534050481803a9e4728fcdd278e
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:6abfcb367ebc291572c774c1592a986be2ab26a2486f73093401327495a5962a
 WORKDIR /app
 ENV NODE_ENV=production \
     MCP_TRANSPORT=http \
@@ -22,4 +22,4 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 USER nonroot
 EXPOSE 3000
-CMD ["dist/index.js"]
+CMD ["--import", "./dist/telemetry.js", "dist/index.js"]

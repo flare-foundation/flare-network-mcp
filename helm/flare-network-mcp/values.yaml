@@ -18,6 +18,13 @@ app:
   port: 3000
   healthPath: /health
 
+# Traces and metrics over OTLP to Alloy (infra docs/4_gcp_general/opentelemetry.md); logs stay on stdout.
+otel:
+  enabled: true
+  # Alloy drops OTLP data from pods without a known profile: standard, critical-{high,medium,low}-sampling, debug
+  profile: critical-low-sampling
+  endpoint: http://alloy.monitoring.svc.cluster.local:4317
+
 resources:
   limits:
     cpu: 500m

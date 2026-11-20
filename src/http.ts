@@ -2,7 +2,9 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
+import { recordSession } from "./metrics.js";
 import { createServer } from "./server.js";
+import { shutdownTelemetry } from "./telemetry.js";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
 const flag = (key: string) => /^(1|true|yes)$/i.test(env(key) ?? "");
@@ -91,6 +93,9 @@ export async function startHttpServer() {
       return;
     }
 
+    const message = body as { method?: unknown; params?: { clientInfo?: { name?: unknown } } } | null;
+    if (message?.method === "initialize") recordSession(message.params?.clientInfo?.name);
+
     const server = createServer();
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
@@ -116,7 +121,7 @@ export async function startHttpServer() {
     `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, read-only, signer ${signer ? signer.address : "none"})`,
   );
 
-  const shutdown = () => httpServer.close(() => process.exit(0));
+  const shutdown = () => httpServer.close(() => void shutdownTelemetry().finally(() => process.exit(0)));
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
 }
