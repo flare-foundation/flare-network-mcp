@@ -122,6 +122,7 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `SIGNATURE_LOOKUP` | Set `false` to skip openchain.xyz selector lookups |
 | `LOGS_CHUNK_BLOCKS`, `LOGS_MAX_BLOCKS` | `eth_getLogs` chunk size (default 30) and maximum span (default 3000) |
 | `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`; `/` is served too, so a bare host URL such as `https://mcp.flare.network` works) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` (with `node --import ./dist/telemetry.js`) | OpenTelemetry: traces and metrics over OTLP (tool calls, latency, clients, HTTP and upstream requests); off when unset. The other `OTEL_*` variables apply as usual. Needs Node.js >= 22.22.3 or >= 24.11.1 |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
 

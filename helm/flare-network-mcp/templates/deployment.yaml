@@ -13,6 +13,12 @@ spec:
     metadata:
       labels:
         app.kubernetes.io/name: {{ .Release.Name }}
+      {{- if .Values.otel.enabled }}
+      annotations:
+        telemetry.flare.network/otel: "true"
+        telemetry.flare.network/profile: {{ .Values.otel.profile | quote }}
+        telemetry.flare.network/non-otel-container: {{ .Chart.Name | quote }}
+      {{- end }}
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -43,6 +49,26 @@ spec:
               value: {{ .Values.app.port | quote }}
             - name: MCP_ALLOWED_HOSTS
               value: {{ join "," .Values.hostnames | quote }}
+            {{- if .Values.otel.enabled }}
+            - name: OTEL_SERVICE_NAME
+              value: {{ .Release.Name | quote }}
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: {{ .Values.otel.endpoint | quote }}
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: "grpc"
+            - name: OTEL_TRACES_EXPORTER
+              value: "otlp"
+            - name: OTEL_METRICS_EXPORTER
+              value: "otlp"
+            - name: OTEL_LOGS_EXPORTER
+              value: "none"
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              value: "30000"
+            - name: OTEL_SEMCONV_STABILITY_OPT_IN
+              value: "http"
+            - name: OTEL_RESOURCE_ATTRIBUTES
+              value: {{ printf "service.version=%s" .Values.image.tag | quote }}
+            {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           startupProbe:
