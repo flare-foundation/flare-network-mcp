@@ -87,12 +87,12 @@ export async function startHttpServer() {
       return;
     }
     // POST "/" too, so a client configured with just the host (https://mcp.flare.network) works.
-    // GET "/" is the public page. GET on the MCP path stays 405 unless a browser asked for HTML.
+    // The page is only for browsers (Accept: text/html). Other GETs stay 405, which MCP clients already handle.
     if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
       return;
     }
-    if (req.method === "GET" && (url.pathname === "/" || prefersHtml(req))) {
+    if (req.method === "GET" && prefersHtml(req)) {
       res
         .writeHead(200, {
           "Content-Type": "text/html; charset=utf-8",

@@ -121,7 +121,7 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `FTSO_PROVIDER_LIST_URL` | Override for the community FTSO provider name list |
 | `SIGNATURE_LOOKUP` | Set `false` to skip openchain.xyz selector lookups |
 | `LOGS_CHUNK_BLOCKS`, `LOGS_MAX_BLOCKS` | `eth_getLogs` chunk size (default 30) and maximum span (default 3000) |
-| `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. `GET /` is the public page |
+| `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. A browser `GET` (`Accept: text/html`) on `/` or `/mcp` is the public page |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (with `node --import ./dist/telemetry.js`) | OpenTelemetry: traces and metrics over OTLP (tool calls, latency, clients, HTTP and upstream requests); off when unset. The other `OTEL_*` variables apply as usual. Needs Node.js >= 22.22.3 or >= 24.11.1 |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
@@ -130,7 +130,7 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 
 The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP, JSON responses) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
 
-`GET /` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server), so opening the host in a browser does not show a JSON-RPC error. `POST /` is the same MCP endpoint as `POST /mcp`. A browser that requests `GET /mcp` with `Accept: text/html` gets that page too. Other GET and DELETE calls on the MCP path stay `405`.
+A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). `POST /` is the same MCP endpoint as `POST /mcp`. Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`.
 
 ```bash
 pnpm run build

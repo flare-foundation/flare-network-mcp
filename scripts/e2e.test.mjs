@@ -566,8 +566,10 @@ describe("http", () => {
       const body = await health.json();
       assert.equal(body.status, "ok");
       assert.equal(body.readOnly, true);
-      const home = await fetch(`http://127.0.0.1:${port}/`);
-      assert.equal(home.status, 200, "GET / did not return 200");
+      const homeGet = await fetch(`http://127.0.0.1:${port}/`);
+      assert.equal(homeGet.status, 405, "GET / without Accept: text/html should stay 405");
+      const home = await fetch(`http://127.0.0.1:${port}/`, { headers: { Accept: "text/html" } });
+      assert.equal(home.status, 200, "GET / with Accept: text/html did not return 200");
       assert.match(home.headers.get("content-type") ?? "", /text\/html/);
       const html = await home.text();
       assert.match(html, /Flare MCP Server/);

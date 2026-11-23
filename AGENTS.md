@@ -126,7 +126,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 ## HTTP and deployment
 
-- `GET /` is the public page. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
+- A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
 - The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
