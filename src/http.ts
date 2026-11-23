@@ -2,6 +2,7 @@ import { createServer as createHttpServer, type IncomingMessage, type ServerResp
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
+import { FAVICON_SVG, homePage } from "./home.js";
 import { recordSession } from "./metrics.js";
 import { createServer } from "./server.js";
 import { shutdownTelemetry } from "./telemetry.js";
@@ -22,6 +23,13 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 const rpcError = (res: ServerResponse, status: number, message: string, headers?: Record<string, string>) =>
   json(res, status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
+
+/** Browsers ask for text/html. MCP clients ask for JSON or an event stream, and keep the 405. */
+function prefersHtml(req: IncomingMessage): boolean {
+  const accept = req.headers.accept;
+  const header = Array.isArray(accept) ? accept.join(",") : (accept ?? "");
+  return header.split(",").some((part) => part.split(";")[0]?.trim().toLowerCase() === "text/html");
+}
 
 function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -74,9 +82,24 @@ export async function startHttpServer() {
       json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
       return;
     }
-    // "/" too, so a client configured with just the host (https://mcp.flare.network) works.
+    if (url.pathname === "/favicon.ico" && req.method === "GET") {
+      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }).end(FAVICON_SVG);
+      return;
+    }
+    // POST "/" too, so a client configured with just the host (https://mcp.flare.network) works.
+    // GET "/" is the public page. GET on the MCP path stays 405 unless a browser asked for HTML.
     if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
+      return;
+    }
+    if (req.method === "GET" && (url.pathname === "/" || prefersHtml(req))) {
+      res
+        .writeHead(200, {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        })
+        .end(homePage());
       return;
     }
     if (req.method !== "POST") {

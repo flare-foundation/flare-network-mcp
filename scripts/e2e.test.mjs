@@ -566,6 +566,17 @@ describe("http", () => {
       const body = await health.json();
       assert.equal(body.status, "ok");
       assert.equal(body.readOnly, true);
+      const home = await fetch(`http://127.0.0.1:${port}/`);
+      assert.equal(home.status, 200, "GET / did not return 200");
+      assert.match(home.headers.get("content-type") ?? "", /text\/html/);
+      const html = await home.text();
+      assert.match(html, /Flare MCP Server/);
+      assert.match(html, /https:\/\/mcp\.flare\.network"/);
+      const mcpGet = await fetch(`http://127.0.0.1:${port}/mcp`);
+      assert.equal(mcpGet.status, 405, "GET /mcp without Accept: text/html should stay 405");
+      const browserMcp = await fetch(`http://127.0.0.1:${port}/mcp`, { headers: { Accept: "text/html" } });
+      assert.equal(browserMcp.status, 200);
+      assert.match(await browserMcp.text(), /Flare MCP Server/);
       await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
       const { tools } = await remote.listTools();
       assert.ok(tools.length, "http tools/list returned no tools");
