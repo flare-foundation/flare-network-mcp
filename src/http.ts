@@ -47,6 +47,44 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   });
 }
 
+type McpMessage = {
+  method?: unknown;
+  params?: { name?: unknown; arguments?: unknown; clientInfo?: { name?: unknown; version?: unknown } };
+} | null;
+
+const header = (req: IncomingMessage, name: string) => [req.headers[name]].flat()[0]?.slice(0, 200);
+
+// Behind Cloudflare the client is CF-Connecting-IP; behind the GCP LB alone it's the second-to-last X-Forwarded-For entry.
+const clientIp = (req: IncomingMessage) =>
+  header(req, "cf-connecting-ip") ||
+  header(req, "x-forwarded-for")
+    ?.split(",")
+    .map((s) => s.trim())
+    .at(-2) ||
+  req.socket.remoteAddress;
+
+/** One JSON line per request, so Loki can tell who is calling (every request, unlike sampled traces). */
+function logRequest(req: IncomingMessage, res: ServerResponse, path: string, start: number, message?: McpMessage) {
+  const { method, params } = message ?? {};
+  console.log(
+    JSON.stringify({
+      level: "info",
+      msg: "mcp_request",
+      ip: clientIp(req),
+      country: header(req, "cf-ipcountry"),
+      ua: header(req, "user-agent"),
+      http: `${req.method} ${path.slice(0, 100)}`,
+      method,
+      tool: method === "tools/call" ? params?.name : undefined,
+      args: method === "tools/call" ? JSON.stringify(params?.arguments ?? {}).slice(0, 1024) : undefined,
+      client: method === "initialize" ? `${params?.clientInfo?.name}/${params?.clientInfo?.version}` : undefined,
+      // 499: the client went away before the response was sent
+      status: res.writableFinished ? res.statusCode : 499,
+      ms: Math.round(performance.now() - start),
+    }),
+  );
+}
+
 /**
  * Serves MCP over Streamable HTTP (stateless: a fresh server and transport per request).
  *
@@ -74,6 +112,9 @@ export async function startHttpServer() {
       json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
       return;
     }
+    const start = performance.now();
+    let message: McpMessage | undefined;
+    res.on("close", () => logRequest(req, res, url.pathname, start, message));
     // "/" too, so a client configured with just the host (https://mcp.flare.network) works.
     if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
@@ -93,7 +134,7 @@ export async function startHttpServer() {
       return;
     }
 
-    const message = body as { method?: unknown; params?: { clientInfo?: { name?: unknown } } } | null;
+    message = body as McpMessage;
     if (message?.method === "initialize") recordSession(message.params?.clientInfo?.name);
 
     const server = createServer();

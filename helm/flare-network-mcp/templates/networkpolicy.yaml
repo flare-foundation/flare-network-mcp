@@ -5,12 +5,17 @@ metadata:
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: {{ .Release.Name }}
+      {{- include "flare-network-mcp.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
     - Egress
   ingress:
-    - ports:
+    - from:
+        {{- range .Values.networkPolicy.ingressCIDRs }}
+        - ipBlock:
+            cidr: {{ . }}
+        {{- end }}
+      ports:
         - protocol: TCP
           port: {{ .Values.app.port }}
   egress:
@@ -32,7 +37,12 @@ spec:
           port: 53
         - protocol: TCP
           port: 53
-    - ports:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              {{- toYaml .Values.networkPolicy.egressExceptCIDRs | nindent 14 }}
+      ports:
         - protocol: TCP
           port: 443
     {{- if .Values.otel.enabled }}

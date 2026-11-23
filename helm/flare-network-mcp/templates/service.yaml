@@ -5,9 +5,8 @@ metadata:
 spec:
   type: ClusterIP
   ports:
-    # Fixed at 80: the infra module finds the IAP backend service by this port.
     - name: http
       port: 80
       targetPort: http
   selector:
-    app.kubernetes.io/name: {{ .Release.Name }}
+    {{- include "flare-network-mcp.selectorLabels" . | nindent 4 }}
