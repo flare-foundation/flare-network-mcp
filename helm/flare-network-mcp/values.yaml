@@ -25,6 +25,19 @@ otel:
   profile: critical-low-sampling
   endpoint: http://alloy.monitoring.svc.cluster.local:4317
 
+networkPolicy:
+  # Google front ends (gateway proxies and LB health checks); kubelet probes come from the node and are always allowed.
+  ingressCIDRs:
+    - 35.191.0.0/16
+    - 130.211.0.0/22
+  # 443 to the public internet only: no pods, services, nodes, VPC/peered ranges or metadata server.
+  egressExceptCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+    - 100.64.0.0/10
+    - 169.254.0.0/16
+
 resources:
   limits:
     cpu: 500m
