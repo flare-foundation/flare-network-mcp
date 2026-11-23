@@ -2,8 +2,8 @@ import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { BaseError, ContractFunctionRevertedError, formatUnits } from "viem";
 
 /** JSON.stringify that renders bigints as decimal strings. */
-export function toJson(value: unknown): string {
-  return JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? v.toString() : v), 2);
+export function toJson(value: unknown, indent = 2): string {
+  return JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? v.toString() : v), indent);
 }
 
 export function ok(data: unknown): CallToolResult {

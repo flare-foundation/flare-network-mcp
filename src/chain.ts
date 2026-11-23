@@ -46,7 +46,8 @@ async function loadPeripheryAbis(): Promise<Abi[]> {
   const require = createRequire(import.meta.url);
   const dir = dirname(require.resolve("@flarenetwork/flare-wagmi-periphery-package/contracts/coston2/IFdcHub"));
   const files = readdirSync(dir).filter((f) => f.endsWith(".js") && f !== "index.js");
-  const modules = await Promise.all(files.map((f) => import(pathToFileURL(join(dir, f)).href) as Promise<Record<string, unknown>>));
+  const modules: Record<string, unknown>[] = [];
+  for (const f of files) modules.push((await import(pathToFileURL(join(dir, f)).href)) as Record<string, unknown>);
   return modules.flatMap((m) =>
     Object.entries(m)
       .filter(([k, v]) => k.endsWith("Abi") && Array.isArray(v))
