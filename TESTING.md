@@ -139,4 +139,4 @@ Each of these must return a tool error:
 | `sa_encode_instruction` `fxrp_transfer` of `1` with no recipient | `fxrp_transfer needs recipient` |
 | `fcc_get_info` with `network: "flare"` | `FCC is not deployed on flare` |
 
-HTTP, after the stdio pass: `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
+HTTP, after the stdio pass: `GET /` and `GET /mcp` without `Accept: text/html` are 405, `GET /` with `Accept: text/html` is 200 HTML and includes `https://mcp.flare.network`, `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
