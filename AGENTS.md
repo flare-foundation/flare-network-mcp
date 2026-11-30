@@ -20,7 +20,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 ## Tech stack
 
 - TypeScript, ESM, `"type": "module"`, Node.js 20 or newer (the Docker image uses Node 22)
-- `@modelcontextprotocol/sdk` for the MCP server
+- `@modelcontextprotocol/server`, `@modelcontextprotocol/client`, and `@modelcontextprotocol/node` (SDK v2). HTTP stays on the 2025-era stateless transport.
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas
 - ABIs from `@flarenetwork/flare-wagmi-periphery-package`
@@ -58,6 +58,7 @@ src/
   *.ts                # protocol helpers used by the tools (fassets, fdc, ftso, …)
   prompts.ts          # guided workflows
   resources.ts        # MCP resources
+skills/               # Skills over MCP (SKILL.md). Loaded once and attached to every server. Not compiled.
 ```
 
 Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, and the rest). `src/tools/*.ts` validates input, calls those modules, and shapes the MCP result. Register every new tool module from `createServer()` in `src/server.ts`. Call `enableToolAliases(server)` before any `registerTool`, as the file already does.
@@ -70,7 +71,7 @@ Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, a
 4. Return a JSON-serializable value through `handler()` from `src/format.ts`.
 5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
 6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
-7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes.
+7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes. A workflow that has a skill also updates `skills/<name>/SKILL.md` and the matching prompt in `src/prompts.ts`. Do not register any other resource on `skill://`.
 8. Run `pnpm run typecheck`. A new read-only tool also needs a row in the `steps` table of [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) and a row in [TESTING.md](TESTING.md); merge-request CI fails if the row is missing.
 
 The server is read-only on every transport. Transaction builders return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. They do not sign or broadcast. Signing belongs in a later change. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.

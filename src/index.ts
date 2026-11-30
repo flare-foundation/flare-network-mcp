@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
 import { startHttpServer } from "./http.js";

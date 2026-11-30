@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DOCS_ORIGIN, fetchDoc, searchDocs } from "../docs.js";
 import { handler } from "../format.js";
@@ -15,10 +15,10 @@ export function registerDocsTools(server: McpServer) {
         "Each result has a heading path, a link with a #anchor, a word count, and an excerpt. " +
         "Pass that link, or its section anchor, to docs_fetch to read the section rather than the whole page. " +
         "The section index is rebuilt in the background when the SHA-256 of llms.txt changes, or after a day.",
-      inputSchema: {
+      inputSchema: z.object({
         query: z.string().min(1).describe('Search text, e.g. "proof-based flow" or "FTSO price feeds"'),
         limit: z.number().int().min(1).max(20).optional().describe("Maximum number of sections to return (default 5)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ query, limit = 5 }) => {
@@ -35,7 +35,7 @@ export function registerDocsTools(server: McpServer) {
         `Fetch one Flare Developer Hub page from ${DOCS_ORIGIN}, or a single section of it. ` +
         "Pass a URL from docs_search. A #anchor on the URL, or section, returns only that section. " +
         "A URL without .md is fetched as the Markdown twin (for example /ftso/overview → /ftso/overview.md).",
-      inputSchema: {
+      inputSchema: z.object({
         url: z.string().url().describe(`Page URL, e.g. ${DOCS_ORIGIN}/smart-accounts/overview`),
         section: z
           .string()
@@ -44,7 +44,7 @@ export function registerDocsTools(server: McpServer) {
           .describe(
             "Section anchor from docs_search, for example proof-based-flow-payment-reference. A #anchor on url is used when this is omitted. Omit both to read the whole page.",
           ),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ url, section }) => fetchDoc(url, section)),

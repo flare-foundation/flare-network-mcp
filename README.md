@@ -463,6 +463,19 @@ Reference data that clients can attach as context without a tool call. All of it
 
 `{network}` is `flare`, `coston2`, `songbird`, or `coston`. Clients that support completion suggest the values.
 
+## Skills
+
+Workflows the server ships next to its tools. Claude and Claude Code load a skill when the task matches its description. Other clients keep using the prompts below.
+
+| Skill | Workflow |
+|---|---|
+| `mint-fxrp` | Minting info, XRPL payment to the Core Vault, status, then self-execute with an FDC proof if no executor did |
+| `redeem-fxrp` | `redeemableNow` check, redeem (with destination tag if needed), follow redemption requests, payment default if an agent misses the deadline |
+| `delegate-and-claim` | Delegation status, unclaimed rewards, choose up to 2 providers, delegate, claim |
+| `choose-validator` | Compare P-chain validators by end time, uptime, fee, and stake, and recommend one |
+
+`fdc-attest-web2json` is a prompt only. It is not a skill.
+
 ## Prompts
 
 Guided workflows. Most clients show them as slash commands. Every argument is optional: the assistant asks for what is missing.

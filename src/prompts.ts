@@ -1,5 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { GetPromptResult } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer, GetPromptResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DEFAULT_NETWORK } from "./config.js";
 
@@ -21,11 +20,11 @@ export function registerPrompts(server: McpServer) {
     {
       title: "Mint FXRP from XRP",
       description: "Walk through minting FXRP by paying XRP to the Core Vault, then track and (if needed) execute the minting.",
-      argsSchema: {
+      argsSchema: z.object({
         network: networkArg,
         recipient: z.string().optional().describe("Flare address that receives the FXRP"),
         amount: z.string().optional().describe('Net FXRP amount to receive, e.g. "100"'),
-      },
+      }),
     },
     ({ network, recipient, amount }) =>
       user([
@@ -52,12 +51,12 @@ export function registerPrompts(server: McpServer) {
       title: "Redeem FXRP for XRP",
       description:
         "Check how much FXRP can be redeemed now, redeem it to an XRPL address and follow the redemption requests until agents pay.",
-      argsSchema: {
+      argsSchema: z.object({
         network: networkArg,
         address: z.string().optional().describe("Flare address holding the FXRP"),
         amount: z.string().optional().describe('FXRP amount to redeem, e.g. "25" (or "all")'),
         xrplAddress: z.string().optional().describe("XRPL r-address that receives the XRP"),
-      },
+      }),
     },
     ({ network, address, amount, xrplAddress }) =>
       user([
@@ -84,11 +83,11 @@ export function registerPrompts(server: McpServer) {
       title: "Bring Web2 API data on-chain with FDC",
       description:
         "Design a Web2Json attestation for a public JSON API: jq filter, ABI struct, request, proof and how a contract verifies it.",
-      argsSchema: {
+      argsSchema: z.object({
         network: networkArg,
         url: z.string().optional().describe("Public JSON API URL"),
         data: z.string().optional().describe('What to extract, e.g. "the temperature and city name"'),
-      },
+      }),
     },
     ({ network, url, data }) =>
       user([
@@ -114,10 +113,10 @@ export function registerPrompts(server: McpServer) {
     {
       title: "Delegate WFLR and claim rewards",
       description: "Review delegation and unclaimed rewards of an address, pick FTSO providers, delegate, and claim rewards.",
-      argsSchema: {
+      argsSchema: z.object({
         network: networkArg,
         address: z.string().optional().describe("Flare address that delegates and owns the rewards"),
-      },
+      }),
     },
     ({ network, address }) =>
       user([
@@ -141,11 +140,11 @@ export function registerPrompts(server: McpServer) {
     {
       title: "Choose a P-chain validator",
       description: "Compare P-chain validators by stake, fee, uptime and remaining staking period to pick one for staking FLR.",
-      argsSchema: {
+      argsSchema: z.object({
         network: networkArg,
         amount: z.string().optional().describe('FLR you plan to stake, e.g. "50000"'),
         days: z.string().optional().describe("Planned staking duration in days"),
-      },
+      }),
     },
     ({ network, amount, days }) =>
       user([

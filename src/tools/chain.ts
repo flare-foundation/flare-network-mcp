@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import {
   BaseError,
   encodeEventTopics,
@@ -146,7 +146,7 @@ export function registerChainTools(server: McpServer) {
       description:
         "Health and status of a Flare network via its RPC: chain id, client version, sync state, latest block (number, hash, age), " +
         "average block time, gas price and base fee, RPC latency, and the current Flare Systems Protocol voting round and reward epoch.",
-      inputSchema: { network: networkParam },
+      inputSchema: z.object({ network: networkParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network }) => {
@@ -216,12 +216,12 @@ export function registerChainTools(server: McpServer) {
       description:
         "Block details by number, hash or tag (default latest): hash, parent, timestamp, gas use, base fee, miner and transactions. " +
         "With includeTransactions, each transaction is summarised (from, to with registry contract name, value, decoded method).",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         block: blockParam,
         includeTransactions: z.boolean().optional().describe("Summarise the block's transactions (default false: hashes only)"),
         limit: z.number().int().min(1).max(500).optional().describe("Max transactions to list (default 50)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, block, includeTransactions, limit = 50 }) => {
@@ -275,12 +275,12 @@ export function registerChainTools(server: McpServer) {
         "Transaction and receipt by hash: status, block, confirmations, from/to (with registry contract names), value, gas and fee, " +
         "decoded method call, and decoded event logs (Flare protocol, FAssets, FDC, FTSO, Smart Accounts and ERC-20/721 events). " +
         "For a reverted transaction it also replays the call to recover the revert reason. Without network it searches the default network first, then the others.",
-      inputSchema: {
+      inputSchema: z.object({
         hash: txHashParam.describe("Transaction hash (0x…)"),
         network: networkParam,
         includeInput: z.boolean().optional().describe("Include the full raw calldata (default false; it is truncated)"),
         decodeLogs: z.boolean().optional().describe("Decode logs against known ABIs (default true)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ hash, network, includeInput, decodeLogs = true }) => {
@@ -345,7 +345,7 @@ export function registerChainTools(server: McpServer) {
         'event takes a Solidity signature, e.g. "Transfer(address indexed from, address indexed to, uint256 value)", and args filters its indexed parameters. ' +
         `Public Flare RPCs allow only ${LOGS_CHUNK_BLOCKS} blocks per request, so the range is scanned in chunks (newest first, up to ${LOGS_MAX_BLOCKS} blocks); ` +
         "the most recent `limit` logs are returned. Default range: the last 30 blocks.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         address: z
           .union([z.string(), z.array(z.string()).max(20)])
@@ -366,7 +366,7 @@ export function registerChainTools(server: McpServer) {
         blocks: z.number().int().min(1).optional().describe("Range length when fromBlock is omitted (default 30)"),
         limit: z.number().int().min(1).max(1000).optional().describe("Max logs returned; the most recent are kept (default 100)"),
         decode: z.boolean().optional().describe("Decode logs (default true)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, address, event, args, topics, fromBlock, toBlock, blocks = 30, limit = 100, decode = true }) => {

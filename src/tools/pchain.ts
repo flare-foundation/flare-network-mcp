@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { iEntityManagerAbi } from "../abis.js";
@@ -95,7 +95,7 @@ export function registerPChainTools(server: McpServer) {
         "Current P-chain validators (platform.getCurrentValidators) with own stake, delegated stake, delegator count, delegation fee, uptime, connection and staking period, " +
         "plus network totals and minimum stakes. Each node is labelled with the FTSO data provider that registered it (EntityManager), when there is one. " +
         "Use it to pick a validator to delegate stake to; staking itself happens on the P-chain (Flare Portal).",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         nodeIds: z.array(nodeIdParam).max(100).optional().describe("Only these nodes"),
         provider: z.string().optional().describe("Case-insensitive substring of the FTSO provider name"),
@@ -105,7 +105,7 @@ export function registerPChainTools(server: McpServer) {
           .optional()
           .describe("stake (total, default), delegated, uptime, fee (lowest first), endTime (soonest first), delegators"),
         limit: z.number().int().min(1).max(500).optional().describe("Max validators returned (default 25)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, nodeIds, provider, connectedOnly, sortBy = "stake", limit = 25 }) => {
@@ -155,11 +155,11 @@ export function registerPChainTools(server: McpServer) {
       description:
         "One P-chain validator in detail: stake, delegation fee, uptime, staking period, reward owners, potential and accrued rewards, BLS signer key, " +
         "the FTSO data provider that registered it, and its delegators (largest first).",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         nodeId: nodeIdParam.describe('Node id, e.g. "NodeID-4h6PNpK5oo9pjmE8zKSbm31S2LStg4tyF"'),
         delegatorLimit: z.number().int().min(0).max(1000).optional().describe("Max delegators listed (default 50; 0 to omit)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, nodeId, delegatorLimit = 50 }) => {
@@ -199,14 +199,14 @@ export function registerPChainTools(server: McpServer) {
       description:
         "Balance (unlocked and locked) and currently staked amount of P-chain addresses (platform.getBalance + platform.getStake). " +
         "P-chain addresses are bech32 (P-flare1…, P-costwo1…); for the C-chain view of the same stakes use staking_get_stakes with the 0x address.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         addresses: z
           .array(pChainAddressParam)
           .min(1)
           .max(20)
           .describe('P-chain addresses, e.g. ["P-flare1…"]. Totals are summed across them.'),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, addresses }) => {

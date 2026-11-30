@@ -15,9 +15,9 @@ import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
+import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { encodeAbiParameters, hexToString } from "viem";
 import { FLARE_CONTRACT_REGISTRY } from "../dist/config.js";
 import { ATTESTATION_TYPES, proofAbiParam } from "../dist/fdc.js";
@@ -106,7 +106,7 @@ async function call(name, args = {}) {
     await sleep(CALL_GAP_MS);
     let outcome;
     try {
-      const result = await client.callTool({ name, arguments: args }, undefined, { timeout: CALL_TIMEOUT_MS });
+      const result = await client.callTool({ name, arguments: args }, { timeout: CALL_TIMEOUT_MS });
       const text = (result.content ?? []).map((part) => part.text ?? "").join("\n");
       if (result.isError) outcome = { ok: false, text: text || "tool error" };
       else {
@@ -461,7 +461,11 @@ const rejections = [
   ["contract_read", { contract: "WNat", function: "notAFunction" }, /No function .*notAFunction/],
   ["ftso_lookup_feed", { feed: "NOTAFEEDZZZ" }, /is not an FTSO feed/],
   ["docs_fetch", { url: "https://example.com" }, /Only https:\/\/dev\.flare\.network/],
-  ["docs_fetch", { url: "https://dev.flare.network/smart-accounts/overview", section: "not-a-real-section" }, /No section "not-a-real-section"/],
+  [
+    "docs_fetch",
+    { url: "https://dev.flare.network/smart-accounts/overview", section: "not-a-real-section" },
+    /No section "not-a-real-section"/,
+  ],
   ["governance_get_proposal", { id: "nope" }, /Invalid proposal id/],
   ["sa_encode_instruction", { instruction: "fxrp_transfer", amount: "1" }, /fxrp_transfer needs recipient/],
   ["fcc_get_info", { network: "flare" }, /FCC is not deployed on flare/],
@@ -477,6 +481,7 @@ const RESOURCES = [
   "fdc://attestation-types/Web2Json",
 ];
 const PROMPTS = ["mint-fxrp", "redeem-fxrp", "fdc-attest-web2json", "delegate-and-claim", "choose-validator"];
+const SKILLS = ["choose-validator", "delegate-and-claim", "mint-fxrp", "redeem-fxrp"];
 const missing = (wanted, listed) => wanted.filter((name) => !listed.includes(name));
 
 before(async () => {
@@ -527,6 +532,17 @@ describe("catalog", () => {
       "prompts/list is missing entries",
     );
     assert.ok((await client.getPrompt({ name: "mint-fxrp" })).messages?.length, "prompts/get mint-fxrp returned no messages");
+  });
+
+  it("skills/list returns the four workflow skills", async () => {
+    const { skills } = await new SkillsClient(client).list();
+    const names = skills.map((skill) => skill.frontmatter.name);
+    assert.deepEqual(names, SKILLS, "skills/list names");
+    assert.equal(names.includes("fdc-attest-web2json"), false);
+    assert.deepEqual(
+      skills.map((skill) => skill.uri),
+      SKILLS.map((name) => `skill://${name}/SKILL.md`),
+    );
   });
 });
 

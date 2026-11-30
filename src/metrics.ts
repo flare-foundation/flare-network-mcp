@@ -1,5 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer, CallToolResult } from "@modelcontextprotocol/server";
 import { type Attributes, metrics, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { describeError, toJson } from "./format.js";
 
@@ -30,9 +29,9 @@ export function instrumentTools(server: McpServer) {
   const register = server.registerTool.bind(server);
   server.registerTool = ((name: string, config: never, cb: (...args: unknown[]) => unknown) =>
     register(name, config, ((...args: unknown[]) => {
-      // Tools with an input schema get (args, extra), the others only (extra).
+      // Tools with an input schema get (args, ctx), the others only (ctx).
       const input = args.length > 1 ? (args[0] as Record<string, unknown>) : undefined;
-      const { requestId } = args.at(-1) as { requestId?: string | number };
+      const requestId = (args.at(-1) as { mcpReq?: { id?: string | number } }).mcpReq?.id;
       const attributes: Attributes = {
         "mcp.method.name": "tools/call",
         "gen_ai.operation.name": "execute_tool",

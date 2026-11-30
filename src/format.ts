@@ -1,4 +1,4 @@
-import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult } from "@modelcontextprotocol/server";
 import { BaseError, ContractFunctionRevertedError, formatUnits } from "viem";
 
 /** JSON.stringify that renders bigints as decimal strings. */

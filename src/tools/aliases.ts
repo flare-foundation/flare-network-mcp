@@ -1,5 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { CallToolRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 
 /**
  * Tools renamed to the `<area>_<verb>_<noun>` scheme, keyed by their old name. Old names stay callable
@@ -64,6 +63,8 @@ export const TOOL_ALIASES: Record<string, string> = {
   get_redemption_request: "fassets_get_redemption_request",
 };
 
+type ToolCallRequest = { params: { name: string } };
+
 /**
  * Routes calls to old tool names to their new names. Must run before the first registerTool: McpServer installs
  * its tools/call handler then, and this wraps that handler as it is set.
@@ -71,12 +72,20 @@ export const TOOL_ALIASES: Record<string, string> = {
 export function enableToolAliases(server: McpServer) {
   const lowLevel = server.server;
   const setRequestHandler = lowLevel.setRequestHandler.bind(lowLevel);
-  lowLevel.setRequestHandler = ((schema: unknown, handler: (request: never, extra: never) => unknown) => {
-    if (schema !== CallToolRequestSchema) return setRequestHandler(schema as never, handler as never);
-    return setRequestHandler(CallToolRequestSchema, (request, extra) => {
-      const renamed = TOOL_ALIASES[request.params.name];
-      const routed = renamed ? { ...request, params: { ...request.params, name: renamed } } : request;
-      return (handler as (r: typeof request, e: typeof extra) => never)(routed, extra);
-    });
+  lowLevel.setRequestHandler = ((method: unknown, handlerOrSchemas: unknown, maybeHandler?: unknown) => {
+    if (method !== "tools/call" || maybeHandler !== undefined) {
+      return maybeHandler === undefined
+        ? setRequestHandler(method as never, handlerOrSchemas as never)
+        : setRequestHandler(method as never, handlerOrSchemas as never, maybeHandler as never);
+    }
+    const handler = handlerOrSchemas as (request: ToolCallRequest, ctx: unknown) => unknown;
+    return setRequestHandler(
+      "tools/call",
+      ((request: ToolCallRequest, ctx: unknown) => {
+        const renamed = TOOL_ALIASES[request.params.name];
+        const routed = renamed ? { ...request, params: { ...request.params, name: renamed } } : request;
+        return handler(routed, ctx);
+      }) as never,
+    );
   }) as typeof lowLevel.setRequestHandler;
 }

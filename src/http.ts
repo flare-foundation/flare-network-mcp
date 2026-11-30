@@ -1,5 +1,5 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
 import { FAVICON_SVG, homePage } from "./home.js";
@@ -161,7 +161,7 @@ export async function startHttpServer() {
     if (message?.method === "initialize") recordSession(message.params?.clientInfo?.name);
 
     const server = createServer();
-    const transport = new StreamableHTTPServerTransport({
+    const transport = new NodeStreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
       ...(allowedHosts || allowedOrigins ? { enableDnsRebindingProtection: true, allowedHosts, allowedOrigins } : {}),
