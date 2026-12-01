@@ -11,7 +11,7 @@
  */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -480,8 +480,12 @@ const RESOURCES = [
   "proposals://index",
   "fdc://attestation-types/Web2Json",
 ];
-const PROMPTS = ["mint-fxrp", "redeem-fxrp", "fdc-attest-web2json", "delegate-and-claim", "choose-validator"];
-const SKILLS = ["choose-validator", "delegate-and-claim", "mint-fxrp", "redeem-fxrp"];
+// Every skills/<name>/SKILL.md is served as a skill and as the prompt of the same name. Throws if skills/ is missing.
+const SKILLS = readdirSync(new URL("../skills", import.meta.url), { withFileTypes: true })
+  .filter((entry) => entry.isDirectory() && existsSync(new URL(`../skills/${entry.name}/SKILL.md`, import.meta.url)))
+  .map((entry) => entry.name)
+  .sort();
+const PROMPTS = [...SKILLS, "fdc-attest-web2json"];
 const missing = (wanted, listed) => wanted.filter((name) => !listed.includes(name));
 
 before(async () => {
@@ -493,6 +497,9 @@ after(() => client?.close());
 
 describe("catalog", () => {
   it("initialize reports flare-mcp", () => assert.equal(client.getServerVersion()?.name, "flare-mcp"));
+
+  // Claude Code cuts server instructions after 4,096 characters.
+  it("instructions fit in 4,096 characters", () => assert.ok(client.getInstructions()?.length <= 4096, "instructions are too long"));
 
   it("every tool is read-only and matches the steps table", async () => {
     const { tools } = await client.listTools();
@@ -531,17 +538,22 @@ describe("catalog", () => {
       [],
       "prompts/list is missing entries",
     );
-    assert.ok((await client.getPrompt({ name: "mint-fxrp" })).messages?.length, "prompts/get mint-fxrp returned no messages");
+    const { messages } = await client.getPrompt({ name: "mint-fxrp", arguments: { amount: "100" } });
+    const text = messages?.[0]?.content?.text ?? "";
+    assert.match(text, /Net FXRP amount: 100/, "prompts/get mint-fxrp ignored its argument");
+    assert.match(text, /fassets_prepare_minting_payment/, "prompts/get mint-fxrp is not built from its SKILL.md");
   });
 
-  it("skills/list returns the four workflow skills", async () => {
+  it("skills/list returns every skill folder", async () => {
+    assert.ok(SKILLS.length > 0, "skills/ has no skill folders");
     const { skills } = await new SkillsClient(client).list();
-    const names = skills.map((skill) => skill.frontmatter.name);
+    // Sorted copies: the SDK orders by URI, which differs from name order for names like mint and mint-fxrp.
+    const names = skills.map((skill) => skill.frontmatter.name).sort();
     assert.deepEqual(names, SKILLS, "skills/list names");
     assert.equal(names.includes("fdc-attest-web2json"), false);
     assert.deepEqual(
-      skills.map((skill) => skill.uri),
-      SKILLS.map((name) => `skill://${name}/SKILL.md`),
+      skills.map((skill) => skill.uri).sort(),
+      SKILLS.map((name) => `skill://${name}/SKILL.md`).sort(),
     );
   });
 });
@@ -562,14 +574,22 @@ describe("rejected calls", () => {
 });
 
 describe("http", () => {
-  it("GET /health is 200 and tools/list works over Streamable HTTP", async () => {
+  it("GET /health is 200, tools/list works over Streamable HTTP, and a foreign Origin is refused", async () => {
     const port = await new Promise((resolve) => {
       const probe = createServer().listen(0, "127.0.0.1", () => {
         const { port } = probe.address();
         probe.close(() => resolve(port));
       });
     });
-    const env = { ...process.env, MCP_TRANSPORT: "http", HOST: "127.0.0.1", PORT: String(port), NETWORK: "flare" };
+    const env = {
+      ...process.env,
+      MCP_TRANSPORT: "http",
+      HOST: "127.0.0.1",
+      PORT: String(port),
+      NETWORK: "flare",
+      MCP_ALLOWED_HOSTS: "127.0.0.1",
+      MCP_ALLOWED_ORIGINS: "127.0.0.1",
+    };
     const child = spawn(process.execPath, ["dist/index.js"], { cwd: root, env, stdio: "ignore" });
     const remote = new Client({ name: "flare-mcp-e2e-http", version: "1.0.0" });
     try {
@@ -602,6 +622,12 @@ describe("http", () => {
         assert.equal(tool.annotations?.readOnlyHint, true, `${tool.name} is not read-only over HTTP`);
         assert.equal(tool.inputSchema?.properties?.execute, undefined, `${tool.name} exposes execute over HTTP`);
       }
+      const foreign = await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream", Origin: "https://evil.example" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      assert.equal(foreign.status, 403, "a request from an Origin outside MCP_ALLOWED_ORIGINS was not refused");
     } finally {
       await remote.close().catch(() => {});
       child.kill("SIGKILL");

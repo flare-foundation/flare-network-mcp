@@ -19,8 +19,8 @@ ENV NODE_ENV=production \
     NETWORK=flare
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build /app/dist ./dist
 COPY skills ./skills
+COPY --from=build /app/dist ./dist
 USER nonroot
 EXPOSE 3000
 CMD ["--permission", "--allow-fs-read=/app/", "--import", "./dist/telemetry.js", "dist/index.js"]

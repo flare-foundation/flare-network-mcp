@@ -5,7 +5,7 @@ description: Delegate WFLR to FTSO data providers and claim rewards on Flare. Us
 
 # Delegate WFLR and claim rewards
 
-Help the user manage FTSO delegation and rewards. Ask for the network (default flare) and the Flare address that delegates and owns the rewards when they have not given them.
+Help the user manage FTSO delegation and rewards. Ask for the network (if not given, the tools use the server's default network) and the Flare address that delegates and owns the rewards when they have not given them.
 
 Contract addresses come from the FlareContractRegistry at runtime. Do not hardcode them.
 

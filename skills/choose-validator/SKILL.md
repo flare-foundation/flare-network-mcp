@@ -5,7 +5,7 @@ description: Choose a Flare P-chain validator to stake FLR to. Use when the user
 
 # Choose a P-chain validator
 
-Help the user pick a P-chain validator to stake (delegate) FLR to. Ask for the network (default flare), the FLR amount (a decimal string such as "50000"), and the planned duration in days when they have not given them.
+Help the user pick a P-chain validator to stake (delegate) FLR to. Ask for the network (if not given, the tools use the server's default network), the FLR amount (a decimal string such as "50000"), and the planned duration in days when they have not given them.
 
 ## Steps
 
