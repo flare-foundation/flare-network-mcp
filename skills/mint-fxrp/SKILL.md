@@ -5,7 +5,7 @@ description: Mint FXRP from XRP on Flare through the FAssets Core Vault. Use whe
 
 # Mint FXRP from XRP
 
-Help the user mint FXRP from XRP through the FAssets Core Vault. Ask for any of these that they have not given: network (default flare), the Flare address that receives the FXRP, and the net FXRP amount (a decimal string such as "100").
+Help the user mint FXRP from XRP through the FAssets Core Vault. Ask for any of these that they have not given: network (if not given, the tools use the server's default network), the Flare address that receives the FXRP, and the net FXRP amount (a decimal string such as "100").
 
 Contract addresses come from the FlareContractRegistry at runtime. Do not hardcode them.
 

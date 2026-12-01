@@ -1,5 +1,5 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
 import { getAccount } from "./clients.js";
 import { DEFAULT_NETWORK } from "./config.js";
 import { FAVICON_SVG, homePage } from "./home.js";
@@ -14,6 +14,16 @@ const list = (key: string) =>
     ?.split(",")
     .map((s) => s.trim())
     .filter(Boolean);
+
+/** Allowlist entries as hostnames, so `https://app.example.com` and `localhost:3000` still work. */
+const hostnames = (key: string) =>
+  list(key)?.map((entry) => {
+    try {
+      return new URL(entry.includes("://") ? entry : `http://${entry}`).hostname;
+    } catch {
+      return entry;
+    }
+  });
 
 const MAX_BODY_BYTES = 1024 * 1024;
 
@@ -104,8 +114,13 @@ export async function startHttpServer() {
   const host = env("HOST") ?? "127.0.0.1";
   const port = Number(env("PORT") ?? 3000);
   const path = env("MCP_PATH") ?? "/mcp";
-  const allowedHosts = list("MCP_ALLOWED_HOSTS");
-  const allowedOrigins = list("MCP_ALLOWED_ORIGINS");
+  const allowedHosts = hostnames("MCP_ALLOWED_HOSTS");
+  const allowedOrigins = hostnames("MCP_ALLOWED_ORIGINS");
+  // DNS-rebinding guards from the SDK: each answers 403 itself and returns false. Any port; a request without Origin passes.
+  const guards = [
+    ...(allowedHosts?.length ? [hostHeaderValidation(allowedHosts)] : []),
+    ...(allowedOrigins?.length ? [originValidation(allowedOrigins)] : []),
+  ];
 
   if (flag("MCP_ALLOW_REMOTE_EXECUTE")) {
     throw new Error(
@@ -149,6 +164,8 @@ export async function startHttpServer() {
       return;
     }
 
+    if (!guards.every((guard) => guard(req, res))) return;
+
     let body: unknown;
     try {
       body = await readJson(req);
@@ -161,11 +178,7 @@ export async function startHttpServer() {
     if (message?.method === "initialize") recordSession(message.params?.clientInfo?.name);
 
     const server = createServer();
-    const transport = new NodeStreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-      ...(allowedHosts || allowedOrigins ? { enableDnsRebindingProtection: true, allowedHosts, allowedOrigins } : {}),
-    });
+    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
     res.on("close", () => {
       void transport.close();
       void server.close();

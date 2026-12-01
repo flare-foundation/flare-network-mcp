@@ -5,7 +5,7 @@ description: Redeem FXRP back to XRP on Flare. Use when the user wants to redeem
 
 # Redeem FXRP for XRP
 
-Help the user redeem FXRP back to XRP. Ask for any of these that they have not given: network (default flare), the Flare address holding the FXRP, the amount (a decimal string such as "25", or "all"), and the XRPL r-address that receives the XRP.
+Help the user redeem FXRP back to XRP. Ask for any of these that they have not given: network (if not given, the tools use the server's default network), the Flare address holding the FXRP, the amount (a decimal string such as "25", or "all"), and the XRPL r-address that receives the XRP.
 
 Contract addresses come from the FlareContractRegistry at runtime. Do not hardcode them.
 
