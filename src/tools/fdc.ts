@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type Hex } from "viem";
 import { z } from "zod";
 import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../abis.js";
@@ -83,7 +83,7 @@ export function registerFdcTools(server: McpServer) {
         "Build an ABI-encoded FDC attestation request via the Flare verifier and quote the FdcHub request fee. For minting via the Core Vault use attestationType=XRPPayment with the XRPL transactionId. " +
         "For legacy minting use Payment. For AddressValidity pass address. For redemption defaults use XRPPaymentNonexistence / ReferencedPaymentNonexistence with a custom requestBody. " +
         "For EVM transactions use fdc_prepare_evm_transaction, for Web2 APIs fdc_prepare_web2json.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("FDC attestation type"),
         sourceChain: z
@@ -97,7 +97,7 @@ export function registerFdcTools(server: McpServer) {
           .record(z.string(), z.unknown())
           .optional()
           .describe("Raw requestBody for the verifier. Overrides the defaults built from the other fields."),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, attestationType, sourceChain, transactionId, proofOwner, address, requestBody }) => {
@@ -132,12 +132,12 @@ export function registerFdcTools(server: McpServer) {
       description:
         "Describe an FDC attestation type without calling the verifier: what it proves, supported source chains, which tool prepares it, an example requestBody, " +
         "and the request and response struct fields (names and Solidity types, read from the FdcVerification ABI). Omit attestationType to list all types.",
-      inputSchema: {
+      inputSchema: z.object({
         attestationType: z
           .enum(ATTESTATION_TYPES)
           .optional()
           .describe("Attestation type (omit to list all with their summaries and sources)"),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     handler(async ({ attestationType }) => {
@@ -156,7 +156,7 @@ export function registerFdcTools(server: McpServer) {
       description:
         "Build an EVMTransaction attestation request: proves an EVM transaction (status, value, input, emitted events) on Ethereum, Flare or Songbird so a Flare contract can use it. " +
         "Testnets use Sepolia (eth), Coston2 (flr) and Coston (sgb). Returns the abiEncodedRequest and request fee.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         sourceChain: z.enum(["eth", "flr", "sgb"]).optional().describe("Chain the transaction is on (default: this network's chain)"),
         transactionHash: hexParam("Transaction hash (0x…)"),
@@ -174,7 +174,7 @@ export function registerFdcTools(server: McpServer) {
           .max(50)
           .optional()
           .describe("Only these log indices (block-level, sorted); empty = all, up to 50"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(
@@ -206,7 +206,7 @@ export function registerFdcTools(server: McpServer) {
       description:
         "Build a Web2Json attestation request: data providers fetch a public Web2 API, transform the JSON with postProcessJq (restricted jq: no def, as-bindings, assignment, reduce or recurse) " +
         "and ABI-encode the result with abiSignature. The proof's responseBody.abiEncodedData can be decoded with fdc_decode_web2json. Returns the abiEncodedRequest and request fee.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         url: z.string().url().describe("Public HTTPS API URL"),
         httpMethod: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional().describe("HTTP method (default GET)"),
@@ -218,7 +218,7 @@ export function registerFdcTools(server: McpServer) {
           .min(1)
           .describe('jq filter producing the values to encode, e.g. "{name: .name, height: (.height | tonumber)}"'),
         abiSignature: abiSignatureParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }) => {
@@ -231,13 +231,12 @@ export function registerFdcTools(server: McpServer) {
     "fdc_build_attestation_request",
     {
       title: "Build FDC attestation-request transaction",
-      description:
-        `Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. When the transaction is confirmed, the receipt's voting round id is what fdc_get_proof needs. ${unsignedTxSentence}`,
-      inputSchema: {
+      description: `Submit an ABI-encoded attestation request to FdcHub.requestAttestation, paying the fee from FdcRequestFeeConfigurations. When the transaction is confirmed, the receipt's voting round id is what fdc_get_proof needs. ${unsignedTxSentence}`,
+      inputSchema: z.object({
         network: networkParam,
         abiEncodedRequest: hexParam("abiEncodedRequest from fdc_prepare_request"),
         from: fromParam,
-      },
+      }),
       annotations: txAnnotations,
     },
     handler(async ({ network, abiEncodedRequest, from }) => {
@@ -263,7 +262,10 @@ export function registerFdcTools(server: McpServer) {
         from,
         summary: { requestFee: `${formatEther(fee)} ${cfg.chain.nativeCurrency.symbol}` },
       });
-      return { ...result, nextStep: "After the transaction is sent, call fdc_get_proof with requestTxHash (the round id is derived from it)." };
+      return {
+        ...result,
+        nextStep: "After the transaction is sent, call fdc_get_proof with requestTxHash (the round id is derived from it).",
+      };
     }),
   );
 
@@ -273,14 +275,14 @@ export function registerFdcTools(server: McpServer) {
       title: "FDC: get proof",
       description:
         "Wait for the FDC voting round to finalize and fetch the Merkle proof + decoded response from the Data Availability Layer. Returns the { merkleProof, data } object to pass to fassets_build_execute_minting, fassets_build_legacy_execute_minting or fassets_build_redemption_payment_default. Give roundId or the requestTxHash of the FdcHub submission.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("Same attestation type as the request"),
         abiEncodedRequest: hexParam("The exact abiEncodedRequest that was submitted"),
         roundId: uintParam("Voting round id").optional(),
         requestTxHash: hexParam("Transaction hash of the FdcHub.requestAttestation call").optional(),
         timeoutSeconds: z.number().int().min(0).max(600).optional().describe("How long to wait for finalization (default 240)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }) => {
@@ -298,11 +300,11 @@ export function registerFdcTools(server: McpServer) {
       title: "FDC: verify proof",
       description:
         "Check an FDC proof against the Merkle root stored on-chain with FdcVerification.verify<attestationType>(). Use it before passing a proof to a contract, or to confirm a proof from fdc_get_proof is still valid.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("Attestation type of the proof"),
         proof: proofParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, attestationType, proof }) => {
@@ -317,7 +319,10 @@ export function registerFdcTools(server: McpServer) {
       title: "FDC: voting round status",
       description:
         "Current FDC voting round (90s rounds) and whether a round is finalized on the Relay contract, i.e. whether proofs for requests submitted in it can be fetched. Defaults to the previous round.",
-      inputSchema: { network: networkParam, roundId: uintParam("Voting round id (default: the round before the current one)").optional() },
+      inputSchema: z.object({
+        network: networkParam,
+        roundId: uintParam("Voting round id (default: the round before the current one)").optional(),
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, roundId }) => {
@@ -332,10 +337,10 @@ export function registerFdcTools(server: McpServer) {
       title: "FDC: decode Web2Json data",
       description:
         "Decode the abiEncodedData from a Web2Json proof (data.responseBody.abiEncodedData) using the same abiSignature as the request. Offline.",
-      inputSchema: {
+      inputSchema: z.object({
         abiEncodedData: hexParam("data.responseBody.abiEncodedData from the proof"),
         abiSignature: abiSignatureParam,
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     handler(async ({ abiEncodedData, abiSignature }) => {

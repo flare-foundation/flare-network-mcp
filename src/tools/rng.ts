@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { encodeAbiParameters, keccak256, numberToHex } from "viem";
 import { z } from "zod";
 import { iFlareSystemsManagerAbi, randomNumberV2InterfaceAbi } from "../abis.js";
@@ -24,7 +24,7 @@ export function registerRngTools(server: McpServer) {
         "Returns the number, isSecure (false if any provider omitted its reveal, so do not use it for value-bearing outcomes) and its timestamp; " +
         "pass votingRoundId for a historical round. Optionally derives `count` integers in [min, max] as keccak256(abi.encode(random, i)) mod range + min, which anyone can recompute. " +
         "Contracts needing randomness should call getRandomNumber() themselves rather than trusting an off-chain value.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         votingRoundId: uintParam("Voting round to read (default: latest)").optional(),
         min: z
@@ -38,7 +38,7 @@ export function registerRngTools(server: McpServer) {
           .optional()
           .describe("Upper bound of derived integers (inclusive), e.g. 6 for a die roll"),
         count: z.number().int().min(1).max(100).optional().describe("How many derived integers (default 1; needs max)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, votingRoundId, min, max, count }) => {

@@ -1,5 +1,5 @@
-import { ResourceTemplate, type McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import type { ReadResourceResult } from "@modelcontextprotocol/sdk/types.js";
+import { ResourceTemplate } from "@modelcontextprotocol/server";
+import type { McpServer, ReadResourceResult } from "@modelcontextprotocol/server";
 import { FLARE_CONTRACT_REGISTRY, NETWORKS, type NetworkName } from "./config.js";
 import { ATTESTATION_TYPES, describeAttestationType, type AttestationType } from "./fdc.js";
 import { toJson } from "./format.js";

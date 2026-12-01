@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { formatEther, type Address } from "viem";
 import { z } from "zod";
 import { getPublicClient } from "../clients.js";
@@ -42,7 +42,7 @@ export function registerFccTools(server: McpServer) {
       description:
         "Flare Confidential Compute (TEE extensions) overview from the FlareTeeManager diamond: address, number of public extensions, production mode, default instruction fee, " +
         "attestation/challenge validity, supported platforms and key types, global cosigners, and how many TEE machines are active.",
-      inputSchema: { network: fccNetworkParam },
+      inputSchema: z.object({ network: fccNetworkParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network }) => {
@@ -93,13 +93,13 @@ export function registerFccTools(server: McpServer) {
       description:
         "List registered public TEE extensions (newest first by default) with owner, InstructionSender contract, active machine count and supported code hash count. " +
         "Filter by owner to find your own extensions.",
-      inputSchema: {
+      inputSchema: z.object({
         network: fccNetworkParam,
         owner: addressParam("Only extensions owned by this address").optional(),
         fromId: uintParam("Start at this extension id (default: newest when descending, 65536 when ascending)").optional(),
         limit: z.number().int().min(1).max(100).optional().describe("Extensions to scan (default 20)"),
         ascending: z.boolean().optional().describe("Scan oldest first (default false)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, owner, fromId, limit = 20, ascending = false }) => {
@@ -145,7 +145,7 @@ export function registerFccTools(server: McpServer) {
       description:
         "Details of one TEE extension: owner, operator, InstructionSender contract, state verifier, active TEE machines (id + proxy URL), whitelisted code hashes with version and platforms, " +
         "TEE governance signers/threshold, emergency pause state and owner allowlist flags.",
-      inputSchema: { network: fccNetworkParam, extensionId: extensionIdParam },
+      inputSchema: z.object({ network: fccNetworkParam, extensionId: extensionIdParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, extensionId }) => {
@@ -213,11 +213,11 @@ export function registerFccTools(server: McpServer) {
       title: "FCC: list TEE machines",
       description:
         "Active (PRODUCTION) TEE machines with their proxy URLs, for one extension or across all extensions, including status, extension id and code hash.",
-      inputSchema: {
+      inputSchema: z.object({
         network: fccNetworkParam,
         extensionId: extensionIdParam.optional(),
         limit: z.number().int().min(1).max(100).optional().describe("Max machines when listing all extensions (default 50)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, extensionId, limit = 50 }) => {
@@ -244,14 +244,14 @@ export function registerFccTools(server: McpServer) {
       description:
         "One TEE machine by teeId (its identity address): status (NONE/INITIALIZED/PRODUCTION/SUSPENDED/PAUSED/BANNED), extension, owner, proxy URL, attested code hash and platform, " +
         "public key (for ECIES-encrypting payloads to the enclave), availability-check validity. Optionally also GETs /info on the machine's registered proxy (https, public address only).",
-      inputSchema: {
+      inputSchema: z.object({
         network: fccNetworkParam,
         teeId: addressParam("TEE machine id (identity address)"),
         fetchProxyInfo: z
           .boolean()
           .optional()
           .describe("Also GET /info on the proxy URL registered for this machine. https and a public address only (default false)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, teeId, fetchProxyInfo = false }) => {
@@ -273,13 +273,13 @@ export function registerFccTools(server: McpServer) {
       description:
         'Fee to send one instruction (msg.value your InstructionSender forwards to sendInstructions) for an OPType/OPCommand pair, e.g. opType="GREETING", opCommand="SAY_HELLO". ' +
         "With extensionId, also quotes the fee for routing to that many of its active machines. Flags reserved F_ OPTypes and system command names.",
-      inputSchema: {
+      inputSchema: z.object({
         network: fccNetworkParam,
         opType: z.string().min(1).describe('OPType name as in bytes32("NAME"), or a 0x bytes32 value'),
         opCommand: z.string().min(1).describe('OPCommand name as in bytes32("NAME"), or a 0x bytes32 value'),
         extensionId: extensionIdParam.optional(),
         machineCount: z.number().int().min(1).max(20).optional().describe("Number of TEE machines to route to (default 1)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, opType, opCommand, extensionId, machineCount = 1 }) => {
@@ -314,13 +314,13 @@ export function registerFccTools(server: McpServer) {
         "Track a TEE instruction. Give the hash of the transaction that called your InstructionSender: decodes the TeeInstructionsSent event (instruction id, extension, OPType/OPCommand, message, TEE machines, fee) " +
         "and polls each machine's on-chain proxy at /action/result/<instructionId>. Or give instructionId plus teeId to poll that machine's registered proxy. " +
         "Proxy fetches use only the https URL stored by FlareTeeManager and refuse private addresses. 404 means not processed yet (or never delivered).",
-      inputSchema: {
+      inputSchema: z.object({
         network: fccNetworkParam,
         txHash: hexParam("Transaction hash of the InstructionSender call").optional(),
         instructionId: hexParam("Instruction id (bytes32)").optional(),
         teeId: addressParam("TEE machine whose registered proxy to poll (with instructionId)").optional(),
         fetchResult: z.boolean().optional().describe("Poll the machine's registered proxy for the result (default true)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, txHash, instructionId, teeId, fetchResult = true }) => {

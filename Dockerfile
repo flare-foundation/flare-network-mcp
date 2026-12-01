@@ -19,6 +19,7 @@ ENV NODE_ENV=production \
     NETWORK=flare
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
+COPY skills ./skills
 COPY --from=build /app/dist ./dist
 USER nonroot
 EXPOSE 3000

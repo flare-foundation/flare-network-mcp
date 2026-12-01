@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { formatUnits, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { iAgentOwnerRegistryAbi, iAssetManagerAbi, iFAssetAbi, iMintingTagManagerAbi } from "../abis.js";
@@ -74,7 +74,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "List FAssets",
       description:
         "List all FAssets deployed on a network (via AssetManagerController.getAssetManagers), with AssetManager and token addresses, supply and pause state.",
-      inputSchema: { network: networkParam },
+      inputSchema: z.object({ network: networkParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network }) => {
@@ -106,7 +106,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get FAsset info",
       description:
         "Overview of one FAsset: AssetManager and token addresses (resolved via FlareContractRegistry → AssetManager<SYMBOL> → fAsset()), lot size, total supply, minting cap, pause state and key fees.",
-      inputSchema: { network: networkParam, fasset: fassetParam },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
@@ -144,7 +144,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get FAsset settings",
       description:
         "Full AssetManager getSettings() struct for an FAsset (lot size, decimals, collateral ratios, fees, timings, linked contracts).",
-      inputSchema: { network: networkParam, fasset: fassetParam },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
@@ -164,7 +164,7 @@ export function registerFAssetsReadTools(server: McpServer) {
     {
       title: "Get collateral types",
       description: "Collateral types accepted by an FAsset's agents (vault stablecoins and pool WNat), with minimum collateral ratios.",
-      inputSchema: { network: networkParam, fasset: fassetParam },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
@@ -194,14 +194,14 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "List FAsset agents",
       description:
         "List FAsset agents. By default returns publicly available agents with fee, free collateral lots and status (useful to choose an agent for legacy minting). Set all=true to list every agent vault address.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         all: z.boolean().optional().describe("List all agent vaults (addresses only) instead of available agents"),
         start: z.number().int().min(0).optional().describe("Start index (default 0)"),
         limit: z.number().int().min(1).max(500).optional().describe("Max agents to return (default 100)"),
         withNames: z.boolean().optional().describe("Also resolve agent names from AgentOwnerRegistry (default true)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, all, start = 0, limit = 100, withNames = true }) => {
@@ -239,7 +239,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get agent info",
       description:
         "Detailed state of an agent vault (status, collateral, ratios, minted/redeeming amounts, underlying address) plus owner name/description/icon/terms from AgentOwnerRegistry.",
-      inputSchema: { network: networkParam, fasset: fassetParam, agentVault: addressParam("Agent vault address") },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam, agentVault: addressParam("Agent vault address") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, agentVault }) => {
@@ -272,7 +272,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get minting info (Core Vault)",
       description:
         "Everything needed to mint via the Core Vault (the standard XRP minting path): XRPL payment address, minting/executor fees, live hourly/daily rate-limit windows, large-mint threshold, minting cap headroom, MintingTagManager address. Rate-limit windows are replayed off-chain so values are current.",
-      inputSchema: { network: networkParam, fasset: fassetParam },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
@@ -327,14 +327,14 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Prepare minting payment (Core Vault)",
       description:
         "Plan an XRPL payment to mint FAssets via the Core Vault. Give either the net FAsset amount you want to receive or the gross underlying amount you will send. Returns the Core Vault address, exact gross amount, fee split, encoded memo (or destination-tag instructions), and a rate-limit preflight. Does not send anything.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         recipient: addressParam("Flare address that will receive the FAssets"),
         netAmount: decimalAmountParam('Net FAsset amount to receive, e.g. "10" (fees are added on top)').optional(),
         grossAmount: decimalAmountParam('Gross underlying amount you will pay, e.g. "10.5" (fees are deducted)').optional(),
         executor: optionalAddressParam("Restrict execution to this executor (uses the 48-byte memo). Omit to let anyone execute."),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, recipient, netAmount, grossAmount, executor }) => {
@@ -389,10 +389,10 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Encode minting memo",
       description:
         "Encode the XRPL MemoData for minting via the Core Vault: 32-byte (recipient only) or 48-byte (recipient + executor). Pure function, no network calls.",
-      inputSchema: {
+      inputSchema: z.object({
         recipient: addressParam("Flare address that will receive the FAssets"),
         executor: optionalAddressParam("Executor allowed to finalize (48-byte format). Zero address = anyone."),
-      },
+      }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     handler(async ({ recipient, executor }) => {
@@ -411,11 +411,11 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get minting status",
       description:
         "Delay state of a Core Vault minting by XRPL transaction id (NotDelayed / Delayed / Released) and when it may be executed.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         transactionId: hexParam("XRPL transaction hash as 0x-prefixed bytes32"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, transactionId }) => {
@@ -443,12 +443,12 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get minting tags",
       description:
         "Look up XRPL destination-tag minting tags in MintingTagManager: either a single tag (recipient, allowed executor, owner, pending executor change) or all tags owned by an address. Also returns the current reservation fee.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         tagId: uintParam("Tag id to inspect").optional(),
         owner: optionalAddressParam("List tags owned by this address"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, tagId, owner }) => {
@@ -496,12 +496,12 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get collateral reservation",
       description:
         "Legacy minting: details of a collateral reservation (agent, payment address & reference, amount, fees, deadlines, status). Optionally also quote the collateral reservation fee for a number of lots.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         collateralReservationId: uintParam("Collateral reservation id").optional(),
         lots: uintParam("Quote the reservation fee for this many lots").optional(),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, collateralReservationId, lots }) => {
@@ -536,11 +536,11 @@ export function registerFAssetsReadTools(server: McpServer) {
         "so the amount redeemable now is the redemption queue capacity in redeemableNow, NOT the Core Vault balance. One redeem call consumes at most maxRedeemedTickets tickets; " +
         "the rest of a larger request is not redeemed and stays with the redeemer. Core Vault redemption is a separate, slower path with a high minimum and is reported under coreVaultRedemption. " +
         "Pass address to cap redeemableNow by that account's FAsset balance.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         address: optionalAddressParam("Redeemer address: include its FAsset balance and the amount it can redeem now"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, address }) => {
@@ -618,7 +618,7 @@ export function registerFAssetsReadTools(server: McpServer) {
     {
       title: "Get redemption request",
       description: "Status and details of a redemption request (agent, payment address & reference, value, fee, deadlines).",
-      inputSchema: { network: networkParam, fasset: fassetParam, redemptionRequestId: uintParam("Redemption request id") },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam, redemptionRequestId: uintParam("Redemption request id") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, redemptionRequestId }) => {
@@ -644,13 +644,13 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get redemption queue",
       description:
         "Page through the redemption ticket queue (globally or for one agent). Shows which agents will pay out the next redemptions.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,
         agentVault: optionalAddressParam("Only this agent's tickets"),
         firstTicketId: uintParam("Ticket id to start from (0 = head of queue)").optional(),
         pageSize: z.number().int().min(1).max(100).optional().describe("Tickets per page (default 20)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, agentVault, firstTicketId = 0n, pageSize = 20 }) => {
@@ -673,7 +673,7 @@ export function registerFAssetsReadTools(server: McpServer) {
       title: "Get Core Vault info",
       description:
         "Core Vault parameters for an FAsset: manager contract, available amount, donation tag, transfer/redemption fees, minimum amount left and time extensions.",
-      inputSchema: { network: networkParam, fasset: fassetParam },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset }) => {
@@ -724,7 +724,7 @@ export function registerFAssetsReadTools(server: McpServer) {
     {
       title: "Get FAsset balance",
       description: "FAsset token balance (and native FLR/SGB balance) of an address.",
-      inputSchema: { network: networkParam, fasset: fassetParam, address: addressParam("Account address") },
+      inputSchema: z.object({ network: networkParam, fasset: fassetParam, address: addressParam("Account address") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, fasset, address }) => {

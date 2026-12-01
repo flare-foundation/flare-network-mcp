@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import {
   decodeFunctionResult,
   encodeFunctionData,
@@ -83,13 +83,13 @@ export function registerContractTools(server: McpServer) {
         "proxy type with implementation/admin/beacon (EIP-1967, EIP-1167, EIP-2535 diamond facets), ERC-20/721/1155 detection, " +
         "the functions (read and write, with selectors) and events of its ABI, and the current value of every no-argument view function. " +
         "Unverified contracts are matched against Flare periphery/ERC ABIs by the selectors in their bytecode, with signature-database guesses for the rest.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         contract: contractParam,
         filter: z.string().optional().describe('Only list functions/events whose name contains this (case-insensitive), e.g. "redeem"'),
         readState: z.boolean().optional().describe("Call every no-argument view function and show the results (default true)"),
         maxReads: z.number().int().min(0).max(200).optional().describe("Max view functions to call for state (default 60)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, contract, filter, readState = true, maxReads = 60 }) => {
@@ -257,7 +257,7 @@ export function registerContractTools(server: McpServer) {
         "Call any function of a contract with eth_call and decode the result. The ABI comes from the block explorer (verified source, including proxy implementations and diamond facets), " +
         'the Flare periphery ABIs, or a signature you pass (e.g. "function balanceOf(address) view returns (uint256)"). ' +
         "Non-view functions are only simulated (nothing is sent); pass `from` to set msg.sender.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         contract: contractParam,
         function: z
@@ -272,7 +272,7 @@ export function registerContractTools(server: McpServer) {
           .describe('Arguments in order; integers as strings or numbers, tuples as objects or arrays, e.g. ["0xabc…", "1000"]'),
         from: optionalAddressParam("msg.sender for the call"),
         block: z.union([z.string(), z.number()]).optional().describe("Block number, hash or tag (default latest)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, contract, function: fnInput, args = [], from, block }) => {

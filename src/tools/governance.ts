@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { handler } from "../format.js";
 import { getProposal, listProposals, PROPOSAL_SERIES } from "../governance.js";
@@ -12,11 +12,11 @@ export function registerGovernanceTools(server: McpServer) {
       description:
         "List Flare governance proposals: FIP (Flare Improvement), SIP (Songbird Improvement) and STP (Songbird Test) from proposals.flare.network, " +
         "with title, created date, document status, voting outcome and links. Filter by series, outcome or a text query.",
-      inputSchema: {
+      inputSchema: z.object({
         series: z.enum(PROPOSAL_SERIES).optional().describe("Only this series"),
         outcome: z.string().optional().describe('Voting outcome, e.g. "Accepted" or "Rejected" (case-insensitive)'),
         query: z.string().optional().describe('Case-insensitive substring of the title or id, e.g. "inflation" or "FAssets"'),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ series, outcome, query }) => {
@@ -37,10 +37,10 @@ export function registerGovernanceTools(server: McpServer) {
       description:
         'One governance proposal by id ("FIP.16", "SIP.5", "STP.13"): metadata table (type, author, dates, majority/threshold conditions, voting outcome, timeline), ' +
         "brief description, section headings, and optionally the full Markdown text.",
-      inputSchema: {
+      inputSchema: z.object({
         id: z.string().min(3).describe('Proposal id, e.g. "FIP.16" (also accepts "fip16" or "FIP_16")'),
         includeText: z.boolean().optional().describe("Include the full Markdown text (default false: summary and section headings only)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ id, includeText = false }) => {

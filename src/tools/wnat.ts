@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { parseEther, type Address } from "viem";
 import { wNatAbi } from "../abis.js";
 import { getAccount, getPublicClient } from "../clients.js";
@@ -16,6 +16,7 @@ import {
   txAnnotations,
   unsignedTxSentence,
 } from "./common.js";
+import { z } from "zod";
 
 /** WNat address plus the native and wrapped symbols (FLR/WFLR, SGB/WSGB, C2FLR/WC2FLR, …). */
 export async function wNatContext(network: NetworkName | undefined) {
@@ -33,7 +34,7 @@ export function registerWNatTools(server: McpServer) {
       description:
         "Native (FLR/SGB/C2FLR) and wrapped (WFLR/WSGB/WC2FLR) balances of an address, plus WNat total supply. " +
         "Wrapped tokens are needed for FTSO delegation and governance vote power; use delegation_get_status for delegations.",
-      inputSchema: { network: networkParam, address: addressParam("Account address") },
+      inputSchema: z.object({ network: networkParam, address: addressParam("Account address") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, address }) => {
@@ -63,12 +64,12 @@ export function registerWNatTools(server: McpServer) {
       description:
         "Wrap native FLR/SGB/C2FLR into WFLR/WSGB/WC2FLR 1:1 with WNat.deposit() (or depositTo(recipient)). Keep some native balance for gas. " +
         unsignedTxSentence,
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         amount: decimalAmountParam('Native amount to wrap, e.g. "100"'),
         recipient: optionalAddressParam("Credit the wrapped tokens to this address instead of the sender (depositTo)"),
         from: fromParam,
-      },
+      }),
       annotations: txAnnotations,
     },
     handler(async ({ network, amount: amountStr, recipient, from }) => {
@@ -100,11 +101,11 @@ export function registerWNatTools(server: McpServer) {
       description:
         "Unwrap WFLR/WSGB/WC2FLR back to native 1:1 with WNat.withdraw(amount). Unwrapping lowers vote power, and so FTSO delegation rewards, from the next vote power block. " +
         unsignedTxSentence,
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         amount: decimalAmountParam('Wrapped amount to unwrap, e.g. "100". Omit to unwrap the whole balance of the sender.').optional(),
         from: fromParam,
-      },
+      }),
       annotations: txAnnotations,
     },
     handler(async ({ network, amount: amountStr, from }) => {

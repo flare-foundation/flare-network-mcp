@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import {
   encodeFunctionData,
   type Abi,
@@ -142,7 +142,7 @@ export function registerSmartAccountTools(server: McpServer) {
       description:
         "Flare Smart Accounts (XRPL users acting on Flare without FLR) configuration from the MasterAccountController: operator XRPL wallets for payment-reference instructions, " +
         "Core Vault address for direct-minting memo instructions, executor and fee, per-instruction fees (in XRP), registered Firelight/Upshift vaults and agent vaults, pause state.",
-      inputSchema: { network: saNetworkParam },
+      inputSchema: z.object({ network: saNetworkParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network }) => {
@@ -198,11 +198,11 @@ export function registerSmartAccountTools(server: McpServer) {
       description:
         "Look up a smart account by XRPL address (or check whether a Flare address is a smart account): personal account address (deterministic, valid before deployment), deployed or not, " +
         "memo-instruction nonce (the next PackedUserOperation must use it), pinned executor, and balances (FLR, WFLR, FXRP, vault shares/assets).",
-      inputSchema: {
+      inputSchema: z.object({
         network: saNetworkParam,
         xrplAddress: xrplAddressParam.optional(),
         address: addressParam("Flare address to check instead of an XRPL address").optional(),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, xrplAddress, address }) => {
@@ -259,7 +259,7 @@ export function registerSmartAccountTools(server: McpServer) {
         "Encode a 32-byte payment-reference instruction for the proof-based flow and return the XRPL Payment to send to an operator wallet (amount = instruction fee, memo = instruction). " +
         "Instructions: fxrp_transfer (amount FXRP → recipient), fxrp_redeem (lots → XRP to the XRPL owner), firelight_deposit / upshift_deposit (amount FXRP), firelight_redeem / upshift_request_redeem (shares), " +
         "firelight_claim_withdraw (period), upshift_claim (date YYYYMMDD). Legacy collateral-reservation mints are not offered: mint with sa_build_custom_instruction or fassets_prepare_minting_payment. Does not send anything.",
-      inputSchema: {
+      inputSchema: z.object({
         network: saNetworkParam,
         instruction: z.enum(Object.keys(INSTRUCTIONS) as [InstructionName, ...InstructionName[]]),
         walletId: walletIdParam,
@@ -273,7 +273,7 @@ export function registerSmartAccountTools(server: McpServer) {
           .describe("Claim date YYYYMMDD (upshift_claim)"),
         recipient: addressParam("Recipient Flare address (fxrp_transfer)").optional(),
         vaultId: z.number().int().min(0).max(65535).optional().describe("Vault id from sa_get_info (Firelight/Upshift instructions)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, instruction, walletId = 0, amount: amountStr, lots, period, date, recipient, vaultId }) => {
@@ -330,7 +330,7 @@ export function registerSmartAccountTools(server: McpServer) {
       title: "Smart Accounts: decode instruction",
       description:
         "Decode a 32-byte payment-reference instruction or a direct-minting memo (0xFE, 0xFF, 0xE0, 0xE1, 0xE2, 0xD0, 0xD1) into its fields. Offline.",
-      inputSchema: { data: hexParam("Instruction or memo bytes (XRPL MemoData with 0x prefix)") },
+      inputSchema: z.object({ data: hexParam("Instruction or memo bytes (XRPL MemoData with 0x prefix)") }),
       annotations: { readOnlyHint: true },
     },
     handler(async ({ data }) => decodeInstruction(data)),
@@ -344,7 +344,7 @@ export function registerSmartAccountTools(server: McpServer) {
         "Build a custom instruction: arbitrary Flare contract calls executed by the XRPL user's personal account (PersonalAccount.executeUserOp), triggered by one XRPL Payment to the Core Vault that also mints FXRP to the account. " +
         "variant fe (default, recommended): 42-byte memo with keccak256(userOp); give the returned userOpData to the executor for executeDirectMintingWithData. variant ff: the userOp rides inline in the memo (max 1024 bytes), any executor can relay. " +
         "Reads the current nonce, encodes the PackedUserOperation and returns the memo, the exact XRPL payment, and the native value the executor must attach. netMintAmount can be 0 for fee-only calls with variant fe. Does not send anything.",
-      inputSchema: {
+      inputSchema: z.object({
         network: saNetworkParam,
         xrplAddress: xrplAddressParam,
         calls: z.array(callParam).min(1).max(20).describe("Calls to run from the personal account, in order"),
@@ -355,7 +355,7 @@ export function registerSmartAccountTools(server: McpServer) {
         walletId: walletIdParam,
         executorFee: executorFeeParam,
         nonce: uintParam("Override the nonce (default: current getNonce)").optional(),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(
@@ -432,7 +432,7 @@ export function registerSmartAccountTools(server: McpServer) {
       description:
         "Build a recovery memo for a stuck custom instruction. skip_memo (0xE0): mark a stuck XRPL payment so its next direct mint credits FXRP without running its user operation (only while the stuck tx id is unused). " +
         "fast_forward_nonce (0xE1): move the account nonce past an abandoned user operation (after the stuck payment is minted). Both payments must mint a positive net amount (default 1 XRP). Does not send anything.",
-      inputSchema: {
+      inputSchema: z.object({
         network: saNetworkParam,
         xrplAddress: xrplAddressParam,
         kind: z.enum(["skip_memo", "fast_forward_nonce"]),
@@ -441,7 +441,7 @@ export function registerSmartAccountTools(server: McpServer) {
         netMintAmount: decimalAmountParam('FXRP minted by the recovery payment, in XRP (default "1", must be > 0)').optional(),
         walletId: walletIdParam,
         executorFee: executorFeeParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, xrplAddress, kind, targetTxId, newNonce, netMintAmount = "1", walletId = 0, executorFee }) => {
@@ -497,13 +497,13 @@ export function registerSmartAccountTools(server: McpServer) {
       description:
         "Executor side of a 0xFE custom instruction or 0xE0/0xE1 recovery: AssetManager.executeDirectMintingWithData(XRPPayment proof, data). Mints FXRP to the personal account and atomically runs the user operation " +
         `(data = userOpData from sa_build_custom_instruction; 0x for recovery memos). value must cover the sum of call values. ${unsignedTxSentence}`,
-      inputSchema: {
+      inputSchema: z.object({
         network: saNetworkParam,
         proof: proofParam,
         data: hexParam("userOpData (abi.encode(PackedUserOperation)) or 0x"),
         value: decimalAmountParam("Native value to attach = sum of call values (default 0)").optional(),
         from: fromParam,
-      },
+      }),
       annotations: txAnnotations,
     },
     handler(async ({ network, proof, data, value, from }) => {
@@ -536,7 +536,7 @@ export function registerSmartAccountTools(server: McpServer) {
       title: "Smart Accounts: check XRPL transaction",
       description:
         "Whether an XRPL payment has already been consumed by the MasterAccountController (isTransactionIdUsed). Use it before recovery: unused → skip_memo; used → fast_forward_nonce if its user operation was abandoned.",
-      inputSchema: { network: saNetworkParam, transactionId: txIdParam },
+      inputSchema: z.object({ network: saNetworkParam, transactionId: txIdParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, transactionId }) => {

@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FLARE_CONTRACT_REGISTRY, getNetworkConfig, NETWORK_CONFIGS, type NetworkName } from "../config.js";
 import { handler } from "../format.js";
@@ -30,10 +30,10 @@ export function registerRegistryTools(server: McpServer) {
       description:
         `Resolve a Flare protocol contract address by name from the FlareContractRegistry (${FLARE_CONTRACT_REGISTRY}). ` +
         'Examples: "FtsoV2", "FdcHub", "FdcVerification", "Relay", "AssetManagerController", "AssetManagerFXRP", "WNat".',
-      inputSchema: {
+      inputSchema: z.object({
         name: z.string().min(1).describe("Contract name as registered, e.g. AssetManagerFXRP"),
         network: networkParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ name, network }) => {
@@ -49,10 +49,10 @@ export function registerRegistryTools(server: McpServer) {
       title: "List registered contracts",
       description:
         "List all contracts in the FlareContractRegistry with their addresses. Optionally filter by a case-insensitive substring.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         filter: z.string().optional().describe('Case-insensitive substring filter, e.g. "fdc" or "asset"'),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, filter }) => {
@@ -69,7 +69,7 @@ export function registerRegistryTools(server: McpServer) {
       title: "Get network info",
       description:
         "Show chain id, C-chain and P-chain RPC, explorer, native token, DA Layer and FDC verifier endpoints for the Flare networks this server supports.",
-      inputSchema: { network: networkParam },
+      inputSchema: z.object({ network: networkParam }),
       annotations: { readOnlyHint: true },
     },
     handler(async ({ network }) => networkInfo(network)),

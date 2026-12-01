@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { getAddress, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import {
@@ -170,12 +170,12 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "FTSO data providers (voters registered in VoterRegistry) for the current or a given reward epoch: delegation address to delegate to, " +
         "name (from the community provider list used by wallets; not on-chain), delegation fee (WNatDelegationFee), WNat vote power and share, and node count. Sorted by vote power.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         rewardEpochId: uintParam("Reward epoch (default: current)").optional(),
         search: z.string().optional().describe("Case-insensitive filter on name, voter or delegation address"),
         limit: z.number().int().min(1).max(200).optional().describe("Max providers to return (default 100)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, rewardEpochId, search, limit = 100 }) => {
@@ -270,7 +270,7 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "An account's WNat balance, vote power, current FTSO delegations (provider, percentage, delegated vote power, fee, registered this epoch) " +
         "and P-chain stakes mirrored to the C-chain (PChainStakeMirror).",
-      inputSchema: { network: networkParam, address: addressParam("Account address") },
+      inputSchema: z.object({ network: networkParam, address: addressParam("Account address") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, address }) => {
@@ -322,7 +322,7 @@ export function registerDelegationTools(server: McpServer) {
       description:
         `Delegate WNat vote power to up to ${MAX_DELEGATES} FTSO data providers with WNat.batchDelegate, replacing all existing delegations. ` +
         `Tokens stay in your wallet; delegation takes effect from the next reward epoch's vote power block. ${unsignedTxSentence}`,
-      inputSchema: { network: networkParam, delegations: delegationsParam, from: fromParam },
+      inputSchema: z.object({ network: networkParam, delegations: delegationsParam, from: fromParam }),
       annotations: txAnnotations,
     },
     handler(async ({ network, delegations, from }) => {
@@ -379,7 +379,7 @@ export function registerDelegationTools(server: McpServer) {
     {
       title: "Build undelegate transaction",
       description: `Remove every FTSO delegation of the sender with WNat.undelegateAll(). ${unsignedTxSentence}`,
-      inputSchema: { network: networkParam, from: fromParam },
+      inputSchema: z.object({ network: networkParam, from: fromParam }),
       annotations: txAnnotations,
     },
     handler(async ({ network, from }) => {
@@ -408,7 +408,7 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "Unclaimed rewards of an address in the RewardManager, per reward epoch and claim type (WNAT = FTSO delegation, MIRROR = P-chain staking, FEE = provider fee, DIRECT, CCHAIN), " +
         "with whether each weight-based claim is initialised (claimable without Merkle proofs). Rewards expire after about 25 reward epochs.",
-      inputSchema: { network: networkParam, address: addressParam("Reward owner address") },
+      inputSchema: z.object({ network: networkParam, address: addressParam("Reward owner address") }),
       annotations: readAnnotations,
     },
     handler(async ({ network, address }) => {
@@ -448,14 +448,14 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "Claim delegation (WNAT), staking (MIRROR) and fee rewards with RewardManager.claim for every epoch up to rewardEpochId, without Merkle proofs (initialised claims only). " +
         `The sender must be the reward owner or one of its claim executors. wrap=true pays out WNat instead of native. ${unsignedTxSentence}`,
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         rewardOwner: optionalAddressParam("Whose rewards to claim (default: the sender)"),
         recipient: optionalAddressParam("Where to send the rewards (default: the reward owner)"),
         rewardEpochId: uintParam("Claim all epochs up to and including this one (default: latest epoch with rewards)").optional(),
         wrap: z.boolean().optional().describe("Receive the rewards as WNat (default false: native)"),
         from: fromParam,
-      },
+      }),
       annotations: txAnnotations,
     },
     handler(async ({ network, rewardOwner, recipient, rewardEpochId, wrap = false, from }) => {
@@ -499,10 +499,10 @@ export function registerDelegationTools(server: McpServer) {
       description:
         "P-chain stakes and validator delegations of an address as mirrored to the C-chain by PChainStakeMirror (Flare and Coston2): node id, amount and the FTSO voter that registered the node. " +
         "Staking itself happens on the P-chain (Flare Portal or the flare-stake tool); staking rewards show up as MIRROR claims in rewards_get_state.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         address: addressParam("C-chain address derived from the same key as the P-chain staking address"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, address }) => {

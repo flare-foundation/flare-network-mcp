@@ -1,4 +1,4 @@
-import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { McpServer } from "@modelcontextprotocol/server";
 import { formatEther } from "viem";
 import { z } from "zod";
 import { iFastUpdateIncentiveManagerAbi, iFastUpdaterAbi } from "../abis.js";
@@ -52,11 +52,11 @@ export function registerFtsoTools(server: McpServer) {
       description:
         "List the FTSO block-latency feeds configured on the network (FastUpdatesConfiguration.getFeedIds) with index, bytes21 feed id, name and category. " +
         "Anchor (Scaling) feeds use the same ids.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         filter: z.string().optional().describe('Case-insensitive substring of the feed name, e.g. "BTC" or "/EUR"'),
         category: z.enum(["crypto", "forex", "commodity", "stock", "custom"]).optional().describe("Only feeds in this category"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, filter, category }) => {
@@ -74,10 +74,10 @@ export function registerFtsoTools(server: McpServer) {
       title: "FTSO: encode or decode feed id",
       description:
         'Convert between a feed name and its bytes21 feed id (category byte + UTF-8 name, right-padded). "BTC" → "BTC/USD" → 0x014254432f555344…; a 0x feed id is decoded back to category and name. Offline, no RPC call.',
-      inputSchema: {
+      inputSchema: z.object({
         feed: z.string().min(1).describe('Feed name ("FLR/USD", "eth") or bytes21 feed id'),
         category: categoryParam,
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     handler(async ({ feed, category }) => decodeFeedId(resolveFeedId(feed, category))),
@@ -91,11 +91,11 @@ export function registerFtsoTools(server: McpServer) {
         "Everything about one feed in a single call: bytes21 id, category, whether it is a block-latency feed (and its FastUpdates index), current block-latency value and decimals, " +
         'the latest anchor (Scaling) value with turnout, and how to read it from Solidity. Accepts a name ("FLR/USD"), bare symbol ("btc") or 0x feed id; ' +
         "without a category every category is tried. Unknown names return close matches.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         feed: z.string().min(1).describe('Feed name, bare symbol or bytes21 feed id, e.g. "XRP/USD", "eth", "EUR/USD"'),
         category: categoryParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, feed, category }) => {
@@ -156,7 +156,7 @@ export function registerFtsoTools(server: McpServer) {
       description:
         "Read current FTSO block-latency feed values (updated every block, ~1.8s) via FtsoV2.getFeedsById. Returns raw value, decimals, the decimal price, and the shared timestamp. " +
         "Free read: on mainnet any per-feed fee is only attached to the simulated call, never paid.",
-      inputSchema: { network: networkParam, feeds: feedsParam, category: categoryParam },
+      inputSchema: z.object({ network: networkParam, feeds: feedsParam, category: categoryParam }),
       annotations: readAnnotations,
     },
     handler(async ({ network, feeds, category }) => {
@@ -186,13 +186,13 @@ export function registerFtsoTools(server: McpServer) {
       title: "FTSO: cross rate",
       description:
         'Price of one asset in another from two FTSO feeds that share a quote currency, e.g. base="BTC", quote="ETH" → BTC/USD ÷ ETH/USD. Both feeds are read in the same block.',
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         base: z.string().min(1).describe('Base asset symbol, e.g. "BTC"'),
         quote: z.string().min(1).describe('Quote asset symbol, e.g. "ETH"'),
         via: z.string().optional().describe('Common quote currency of both feeds (default "USD")'),
         category: categoryParam,
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, base, quote, via = "USD", category }) => {
@@ -224,13 +224,13 @@ export function registerFtsoTools(server: McpServer) {
       description:
         "Fetch FTSO Scaling anchor feed values (commit-reveal median, every 90s voting round) with Merkle proofs from the Data Availability Layer, and verify each against the on-chain Merkle root with FtsoV2.verifyFeedData. " +
         "The returned { body, proof } can be passed to a contract that calls verifyFeedData.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         feeds: feedsParam,
         category: categoryParam,
         votingRoundId: uintParam("Voting round (default: latest finalized round)").optional(),
         verify: z.boolean().optional().describe("Verify each value on-chain with FtsoV2.verifyFeedData (default true)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, feeds, category, votingRoundId, verify = true }) => {
@@ -263,10 +263,10 @@ export function registerFtsoTools(server: McpServer) {
       description:
         "Show the FastUpdateIncentiveManager state: current price to increase the expected sample size, expected sample size, precision, range, incentive duration, " +
         "plus recent per-block update counts from FastUpdater.",
-      inputSchema: {
+      inputSchema: z.object({
         network: networkParam,
         historyBlocks: z.number().int().min(1).max(100).optional().describe("How many recent blocks of update counts to show (default 10)"),
-      },
+      }),
       annotations: readAnnotations,
     },
     handler(async ({ network, historyBlocks = 10 }) => {
@@ -325,7 +325,7 @@ export function registerFtsoTools(server: McpServer) {
       description:
         "Pay to temporarily increase the expected sample size of FTSO block-latency feeds during high volatility: FastUpdateIncentiveManager.offerIncentive({ rangeIncrease: 0, rangeLimit: 0 }) " +
         `with the current getCurrentSampleSizeIncreasePrice() as value. ${unsignedTxSentence}`,
-      inputSchema: { network: networkParam, from: fromParam },
+      inputSchema: z.object({ network: networkParam, from: fromParam }),
       annotations: txAnnotations,
     },
     handler(async ({ network, from }) => {
