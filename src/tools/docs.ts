@@ -1,12 +1,11 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { DOCS_ORIGIN, fetchDoc, searchDocs } from "../protocols/docs.js";
 import { readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
-export function registerDocsTools(server: McpServer) {
+export function registerDocsTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "docs_search",
     {
       title: "Search Flare docs",
@@ -42,7 +41,7 @@ export function registerDocsTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "docs_fetch",
     {
       title: "Fetch a Flare docs page",

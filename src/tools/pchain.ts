@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { iEntityManagerAbi } from "../core/abis.js";
@@ -16,7 +15,7 @@ import {
 import { getContractAddress } from "../core/registry.js";
 import { getProviderNames, MULTICALL3, parseNodeId } from "../protocols/staking.js";
 import { amountOut, networkOut, networkParam, readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const nodeIdParam = z
   .string()
@@ -109,9 +108,9 @@ const validatorSummaryOut = z.object({
   endTime: z.string(),
 });
 
-export function registerPChainTools(server: McpServer) {
+export function registerPChainTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "pchain_get_validators",
     {
       title: "P-chain: list validators",
@@ -186,7 +185,7 @@ export function registerPChainTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "pchain_get_validator",
     {
       title: "P-chain: validator details",
@@ -244,7 +243,7 @@ export function registerPChainTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "pchain_get_balance",
     {
       title: "P-chain: balance and stake",

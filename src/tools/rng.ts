@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { encodeAbiParameters, keccak256, numberToHex } from "viem";
 import { z } from "zod";
 import { iFlareSystemsManagerAbi, randomNumberV2InterfaceAbi } from "../core/abis.js";
@@ -6,7 +5,7 @@ import { getPublicClient } from "../core/clients.js";
 import { getNetworkConfig } from "../core/config.js";
 import { getContractAddress } from "../core/registry.js";
 import { networkOut, networkParam, readAnnotations, uintParam } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** Derives the i-th value in [min, max] from a 256-bit seed: keccak256(abi.encode(seed, i)) mod range + min. */
 function derive(seed: bigint, index: number, min: bigint, max: bigint) {
@@ -14,9 +13,9 @@ function derive(seed: bigint, index: number, min: bigint, max: bigint) {
   return min + (hash % (max - min + 1n));
 }
 
-export function registerRngTools(server: McpServer) {
+export function registerRngTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "rng_get_random_number",
     {
       title: "RNG: secure random number",

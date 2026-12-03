@@ -14,6 +14,10 @@ export function describeError(error: unknown): string {
     const args = reverted.data.args?.length ? toJson(reverted.data.args).replace(/\s+/g, " ") : "";
     return `${error.shortMessage.replace(/\.$/, "")} with custom error ${reverted.data.errorName}(${args.replace(/^\[|\]$/g, "")})`;
   }
+  // An error not in the ABI: viem puts its selector on a second line, which one-line callers would drop.
+  const signature = (reverted as { signature?: string } | null)?.signature;
+  if (signature)
+    return `${error.shortMessage.split("\n")[0].replace(/ with the following signature:$/, "")} with unknown custom error ${signature}`;
   const details = error.details && error.details !== error.shortMessage ? `\n${error.details}` : "";
   return error.shortMessage + details;
 }

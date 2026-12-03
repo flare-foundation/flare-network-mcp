@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type Hex } from "viem";
 import { z } from "zod";
 import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../core/abis.js";
@@ -32,7 +31,7 @@ import {
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** XRPL transaction hashes are 64 hex chars without 0x; FDC wants a 0x-prefixed bytes32. */
 const txIdParam = z
@@ -101,9 +100,9 @@ const attestationBriefOut = z.object({
   usedFor: z.string().optional(),
 });
 
-export function registerFdcTools(server: McpServer) {
+export function registerFdcTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "fdc_prepare_request",
     {
       title: "FDC: prepare attestation request",
@@ -155,7 +154,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_lookup_attestation_type",
     {
       title: "FDC: describe attestation type",
@@ -193,7 +192,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_prepare_evm_transaction",
     {
       title: "FDC: prepare EVMTransaction request",
@@ -244,7 +243,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_prepare_web2json",
     {
       title: "FDC: prepare Web2Json request",
@@ -274,7 +273,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_build_attestation_request",
     {
       title: "Build FDC attestation-request transaction",
@@ -318,7 +317,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_get_proof",
     {
       title: "FDC: get proof",
@@ -355,7 +354,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_verify_proof",
     {
       title: "FDC: verify proof",
@@ -381,7 +380,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_get_round_status",
     {
       title: "FDC: voting round status",
@@ -407,7 +406,7 @@ export function registerFdcTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fdc_decode_web2json",
     {
       title: "FDC: decode Web2Json data",

@@ -308,6 +308,11 @@ const steps = [
   },
   { tool: "contract_read", args: { contract: "WNat", function: "symbol" }, expect: { result: "WFLR" } },
   {
+    tool: "contract_read",
+    args: { contract: "FtsoV2", function: "getFeedId", args: ["0"] },
+    expect: { "": (r) => Object.values(r.feedNames ?? {}).includes("FLR/USD") },
+  },
+  {
     tool: "fassets_list",
     expect: { "": (r, c) => r.fassets?.some((f) => f.symbol === "FXRP" && f.decimals === 6 && matches(f.assetManager, c.assetManager)) },
     save: { fAsset: (r) => r.fassets?.find((f) => f.symbol === "FXRP")?.fAsset },
@@ -320,7 +325,12 @@ const steps = [
   { tool: "contract_read", args: (c) => ({ contract: c.fAsset, function: "assetManager" }), expect: { result: from("assetManager") } },
   { tool: "fassets_get_settings" },
   { tool: "fassets_get_collateral_types" },
-  { tool: "fassets_list_agents", args: { limit: 1 }, save: { agent: "agents.0.agentVault" } },
+  {
+    tool: "fassets_list_agents",
+    args: { limit: 1 },
+    expect: { "lotSize.formatted": (v) => /FXRP$/.test(String(v)) },
+    save: { agent: "agents.0.agentVault" },
+  },
   { tool: "fassets_get_agent_info", args: (c) => ({ agentVault: c.agent }) },
   { tool: "fassets_get_minting_info" },
   {
@@ -377,6 +387,11 @@ const steps = [
     args: { feeds: ["FLR/USD"] },
     expect: { "feeds.0.feedId": from("feedId"), "feeds.0.price": (v) => Number(v) > 0 },
   },
+  {
+    tool: "ftso_get_feeds",
+    args: { feeds: ["FLR/USD", "NOTAFEEDZZZ/USD"] },
+    expect: { "feeds.length": 1, "unknownFeeds.0.name": "NOTAFEEDZZZ/USD" },
+  },
   { tool: "ftso_get_cross_rate", args: { base: "BTC", quote: "ETH" } },
   { tool: "ftso_get_anchor_feeds", args: { feeds: ["FLR/USD"] } },
   { tool: "ftso_get_volatility_incentive" },
@@ -416,7 +431,12 @@ const steps = [
     save: { pAddress: (r) => pAddress(r.validationRewardOwner) ?? pAddress(r.delegators?.[0]?.rewardOwner) },
   },
   { tool: "pchain_get_balance", args: (c) => ({ addresses: [c.pAddress] }) },
-  { tool: "governance_list_proposals", args: { series: "FIP" }, save: { proposalId: "proposals.0.id" } },
+  {
+    tool: "governance_list_proposals",
+    args: { series: "FIP", limit: 2 },
+    expect: { count: 2, total: (v) => v >= 2 },
+    save: { proposalId: "proposals.0.id" },
+  },
   { tool: "governance_get_proposal", args: (c) => ({ id: c.proposalId }) },
   {
     tool: "docs_search",

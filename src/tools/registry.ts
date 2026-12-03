@@ -1,9 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { FLARE_CONTRACT_REGISTRY, getNetworkConfig, NETWORK_CONFIGS, type NetworkName } from "../core/config.js";
 import { getAllContracts, getContractAddress } from "../core/registry.js";
 import { networkOut, networkParam, readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** Endpoints and chain details of one network, or all of them. */
 export function networkInfo(network?: NetworkName) {
@@ -35,9 +34,9 @@ const networkInfoOut = z.object({
   testnet: z.boolean(),
 });
 
-export function registerRegistryTools(server: McpServer) {
+export function registerRegistryTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "registry_get_contract_address",
     {
       title: "Get contract address",
@@ -59,7 +58,7 @@ export function registerRegistryTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "registry_list_contracts",
     {
       title: "List registered contracts",
@@ -86,7 +85,7 @@ export function registerRegistryTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "network_get_info",
     {
       title: "Get network info",

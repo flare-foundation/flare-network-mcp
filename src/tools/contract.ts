@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import {
   decodeFunctionResult,
   encodeFunctionData,
@@ -18,10 +17,11 @@ import { getPublicClient } from "../core/clients.js";
 import { bytecodeSelectors, fetchExplorerContract, readProxySlots, resolveAbi, resolveContract } from "../protocols/contract.js";
 import { getNetworkConfig, type NetworkName } from "../core/config.js";
 import { coerceToAbi } from "../protocols/fdc.js";
+import { feedNamesIn } from "../protocols/ftso.js";
 import { amount, describeError } from "../core/format.js";
 import { MULTICALL3 } from "../protocols/staking.js";
 import { amountOut, networkOut, networkParam, optionalAddressParam, readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const contractParam = z
   .string()
@@ -43,6 +43,12 @@ const describeFunction = (f: AbiFunction) =>
   `${f.name}(${params(f.inputs)})${f.stateMutability === "nonpayable" ? "" : ` ${f.stateMutability}`}${f.outputs.length ? ` returns (${params(f.outputs)})` : ""}`;
 
 /** Single output → the value; several → an object keyed by output name (or index). */
+/** `{ feedNames }` when a value holds FTSO feed ids, else nothing. */
+function withFeedNames(value: unknown) {
+  const feedNames = feedNamesIn(value);
+  return Object.keys(feedNames).length ? { feedNames } : {};
+}
+
 function shapeOutput(fn: AbiFunction, result: unknown) {
   if (fn.outputs.length > 1 && Array.isArray(result)) return Object.fromEntries(fn.outputs.map((o, i) => [o.name || `${i}`, result[i]]));
   return result;
@@ -74,9 +80,9 @@ async function inspectAddress(network: NetworkName, address: Address) {
   }
 }
 
-export function registerContractTools(server: McpServer) {
+export function registerContractTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "contract_explore",
     {
       title: "Contract: explore",
@@ -144,6 +150,7 @@ export function registerContractTools(server: McpServer) {
           .optional()
           .describe("Result of each no-argument view function, or { error } when it reverted"),
         stateNote: z.string().optional(),
+        feedNames: z.record(z.string(), z.string()).optional().describe("FTSO feed ids in the state, decoded to names"),
         unknownSelectors: z.array(z.object({ selector: z.string(), guesses: z.array(z.string()) })).optional(),
         unknownSelectorsNote: z.string().optional(),
         hint: z.string().optional(),
@@ -295,6 +302,7 @@ export function registerContractTools(server: McpServer) {
         events,
         ...(state ? { state } : {}),
         ...(stateNote ? { stateNote } : {}),
+        ...withFeedNames(state),
         ...(unknownSelectors?.length
           ? {
               unknownSelectors,
@@ -308,7 +316,7 @@ export function registerContractTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "contract_read",
     {
       title: "Contract: read",
@@ -339,6 +347,7 @@ export function registerContractTools(server: McpServer) {
         callType: z.enum(["view", "simulated (not sent)"]),
         args: z.record(z.string(), z.unknown()).describe("Arguments as encoded, by name"),
         result: z.unknown().describe("One output as a value; several as an object keyed by output name"),
+        feedNames: z.record(z.string(), z.string()).optional().describe("FTSO feed ids in the result, decoded to names"),
         abiSource: z.string(),
       }),
       annotations: readAnnotations,
@@ -400,6 +409,7 @@ export function registerContractTools(server: McpServer) {
           callType: fn.stateMutability === "view" || fn.stateMutability === "pure" ? ("view" as const) : ("simulated (not sent)" as const),
           args: Object.fromEntries(fn.inputs.map((p, i) => [p.name || `arg${i}`, coerced[i]])),
           result: shapeOutput(fn, result),
+          ...withFeedNames(result),
           abiSource,
         };
       } catch (error) {

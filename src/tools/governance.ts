@@ -1,8 +1,7 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { getProposal, listProposals, PROPOSAL_SERIES } from "../protocols/governance.js";
 import { readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const proposalSummaryOut = z.object({
   id: z.string().describe('Proposal id, e.g. "FIP.16"'),
@@ -20,9 +19,9 @@ const proposalSummaryOut = z.object({
   source: z.string().describe("Markdown source on GitHub"),
 });
 
-export function registerGovernanceTools(server: McpServer) {
+export function registerGovernanceTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "governance_list_proposals",
     {
       title: "Governance: list proposals",
@@ -33,23 +32,29 @@ export function registerGovernanceTools(server: McpServer) {
         series: z.enum(PROPOSAL_SERIES).optional().describe("Only this series"),
         outcome: z.string().optional().describe('Voting outcome, e.g. "Accepted" or "Rejected" (case-insensitive)'),
         query: z.string().optional().describe('Case-insensitive substring of the title or id, e.g. "inflation" or "FAssets"'),
+        limit: z.number().int().min(1).max(200).optional().describe("Max proposals returned, newest first (default 20)"),
       }),
-      outputSchema: z.object({ count: z.number(), proposals: z.array(proposalSummaryOut).describe("Newest first") }),
+      outputSchema: z.object({
+        count: z.number().describe("Proposals returned"),
+        total: z.number().describe("Proposals matching the filters"),
+        proposals: z.array(proposalSummaryOut).describe("Newest first"),
+      }),
       annotations: readAnnotations,
     },
-    async ({ series, outcome, query }) => {
+    async ({ series, outcome, query, limit = 20 }) => {
       let proposals = await listProposals(series);
       if (outcome) proposals = proposals.filter((p) => p.outcome?.toLowerCase() === outcome.toLowerCase());
       if (query) {
         const q = query.toLowerCase();
         proposals = proposals.filter((p) => p.title.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
       }
-      return { count: proposals.length, proposals: proposals.reverse() };
+      const newest = proposals.reverse().slice(0, limit);
+      return { count: newest.length, total: proposals.length, proposals: newest };
     },
   );
 
   defineTool(
-    server,
+    tools,
     "governance_get_proposal",
     {
       title: "Governance: get proposal",

@@ -38,12 +38,12 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `chain_get_transaction` | Returns that transaction, with the same hash |
 | `chain_get_logs` | `Transfer` logs from `WNat` over 30 blocks |
 | `contract_explore` | Explores `WNat` and lists a no-argument view |
-| `contract_read` | `WNat.symbol()` is `WFLR` |
+| `contract_read` | `WNat.symbol()` is `WFLR`; `FtsoV2.getFeedId(0)` names `FLR/USD` in `feedNames` |
 | `fassets_list` | FXRP uses the registry's AssetManagerFXRP, with 6 decimals |
 | `fassets_get_info` | Symbol `FXRP`, 6 decimals, underlying `XRP`, and the same AssetManager and token. On the token, `symbol()` is `FXRP` and `assetManager()` is the registry's AssetManagerFXRP |
 | `fassets_get_settings` | Returns without error |
 | `fassets_get_collateral_types` | Returns without error |
-| `fassets_list_agents` | Returns an agent vault |
+| `fassets_list_agents` | Returns an agent vault and an FXRP `lotSize` |
 | `fassets_get_agent_info` | Returns that agent |
 | `fassets_get_minting_info` | Returns without error |
 | `fassets_prepare_minting_payment` | Net `10` mints `10 FXRP`. Gross amount is that plus the minting and executor fees |
@@ -67,7 +67,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `ftso_list_feeds` | Returns without error |
 | `ftso_feed_id` | `FLR/USD` encodes to a `0x` feed id named `FLR/USD` |
 | `ftso_lookup_feed` | `FLR/USD` has that same feed id |
-| `ftso_get_feeds` | Same feed id, and the `FLR/USD` price is greater than 0 |
+| `ftso_get_feeds` | Same feed id, and the `FLR/USD` price is greater than 0. With `NOTAFEEDZZZ/USD` added, `FLR/USD` is still returned and the other is in `unknownFeeds` |
 | `ftso_get_cross_rate` | BTC/ETH returns without error |
 | `ftso_get_anchor_feeds` | `FLR/USD` returns without error |
 | `ftso_get_volatility_incentive` | Returns without error |
@@ -87,7 +87,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `pchain_get_validators` | Returns a node id |
 | `pchain_get_validator` | That node has a P-chain address |
 | `pchain_get_balance` | Returns that P-chain address |
-| `governance_list_proposals` | FIP series returns a proposal id |
+| `governance_list_proposals` | FIP series with `limit: 2` returns 2 proposals and a `total` of at least 2 |
 | `governance_get_proposal` | Returns that proposal |
 | `docs_search` | A search for `proof-based flow` returns the Smart Accounts overview section `proof-based-flow-payment-reference`, with that anchor in the URL, a heading, a word count, and an excerpt |
 | `docs_fetch` | Fetches that section by anchor and again from the `#anchor` URL. The page URL without a hash returns the whole page, which is longer and has no `section` |

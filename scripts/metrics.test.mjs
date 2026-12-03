@@ -18,6 +18,7 @@ class RpcTimeoutError extends Error {
 }
 
 const tools = new Map();
+const definitions = [];
 let recordSession, describeRequest, measureRequest;
 
 before(async () => {
@@ -27,10 +28,9 @@ before(async () => {
   ({ recordSession, describeRequest, measureRequest } = await import("../dist/core/metrics.js"));
   const { defineTool } = await import("../dist/tools/define.js");
 
-  const server = { registerTool: (name, _config, cb) => tools.set(name, cb) };
   const define = (name, fn) =>
     defineTool(
-      server,
+      definitions,
       name,
       {
         title: name,
@@ -46,6 +46,7 @@ before(async () => {
     throw new RpcTimeoutError("RPC timed out");
   });
   define("test_bad_shape", async () => ({ value: 5 }));
+  for (const { name, handler } of definitions) tools.set(name, handler);
 });
 
 const call = (name, args = {}, ctx = { mcpReq: { id: 7 } }) => tools.get(name)(args, ctx);
@@ -127,6 +128,15 @@ describe("tool instrumentation", () => {
   it("a tool span takes the protocol version from the 2026 envelope", async () => {
     await call("test_ok", {}, { mcpReq: { id: 1, envelope: { "io.modelcontextprotocol/protocolVersion": "2026-07-28" } } });
     assert.equal((await spanFor("test_ok")).attributes["mcp.protocol.version"], "2026-07-28");
+  });
+
+  it("converts each schema to JSON Schema once, and it still validates", async () => {
+    const { config } = definitions.find((d) => d.name === "test_ok");
+    const json = config.outputSchema["~standard"].jsonSchema;
+    assert.equal(json.output({ target: "draft-2020-12" }), json.output({ target: "draft-2020-12" }), "conversion is cached");
+    assert.equal(json.output({ target: "draft-2020-12" }).properties.value.type, "string");
+    assert.equal((await config.outputSchema["~standard"].validate({ value: 1 })).issues?.length, 1);
+    assert.equal((await config.inputSchema["~standard"].validate({ network: "flare" })).value.network, "flare");
   });
 
   it("session client names are capped at 50 distinct values", async () => {

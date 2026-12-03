@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { parseEther } from "viem";
 import { wNatAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
@@ -19,7 +18,7 @@ import {
   txAnnotations,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 import { z } from "zod";
 
 /** WNat address plus the native and wrapped symbols (FLR/WFLR, SGB/WSGB, C2FLR/WC2FLR, …). */
@@ -30,9 +29,9 @@ export async function wNatContext(network: NetworkName | undefined) {
   return { cfg, address, symbol, native: cfg.chain.nativeCurrency.symbol, wnat: { address, abi: wNatAbi } as const };
 }
 
-export function registerWNatTools(server: McpServer) {
+export function registerWNatTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "wnat_get_balance",
     {
       title: "Wrapped native: balances",
@@ -72,7 +71,7 @@ export function registerWNatTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "wnat_build_wrap",
     {
       title: "Build wrap transaction",
@@ -110,7 +109,7 @@ export function registerWNatTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "wnat_build_unwrap",
     {
       title: "Build unwrap transaction",
@@ -127,9 +126,7 @@ export function registerWNatTools(server: McpServer) {
     },
     async ({ network, amount: amountStr, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
-      const balance = from
-        ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "balanceOf", args: [from] })
-        : undefined;
+      const balance = from ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "balanceOf", args: [from] }) : undefined;
       let value: bigint;
       if (amountStr) value = parseEther(amountStr);
       else if (balance !== undefined) value = balance;

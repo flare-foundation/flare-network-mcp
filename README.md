@@ -304,8 +304,8 @@ Decoding uses every ABI in the Flare periphery package plus ERC-20/721. ERC-20 `
 
 | Tool | Description |
 |---|---|
-| `contract_explore` | Any address or registry name: EOA vs contract (and EIP-7702 delegation), registry name, verification, compiler, and creator from the block explorer, proxy (EIP-1967, beacon, EIP-1167, EIP-2535 diamond facets), ERC-20/721/1155 detection, read and write functions with argument and return types (diamond functions tagged with their facet), events, and the current value of every no-argument view function. `filter` narrows large ABIs such as the AssetManager |
-| `contract_read` | `eth_call` any function by name, signature, or a full human-readable ABI (`function foo(uint256) view returns (uint256)`), decoded with named outputs. Non-view functions are simulated and never sent. Reverts are decoded |
+| `contract_explore` | Any address or registry name: EOA vs contract (and EIP-7702 delegation), registry name, verification, compiler, and creator from the block explorer, proxy (EIP-1967, beacon, EIP-1167, EIP-2535 diamond facets), ERC-20/721/1155 detection, read and write functions with argument and return types (diamond functions tagged with their facet), events, and the current value of every no-argument view function, with FTSO feed ids decoded to names in `feedNames`. `filter` narrows large ABIs such as the AssetManager |
+| `contract_read` | `eth_call` any function by name, signature, or a full human-readable ABI (`function foo(uint256) view returns (uint256)`), decoded with named outputs. Non-view functions are simulated and never sent. Reverts are decoded, and FTSO feed ids in the result are named in `feedNames` |
 
 ABIs come from the network's Blockscout explorer (verified source, merged with proxy implementations and diamond facets). For unverified contracts, selectors found in the bytecode are matched against the Flare periphery and ERC ABIs. The rest are looked up in the openchain signature database.
 
@@ -317,7 +317,7 @@ ABIs come from the network's Blockscout explorer (verified source, merged with p
 | `fassets_get_info` | AssetManager and token address, lot size, supply, cap, pause state, fees |
 | `fassets_get_settings` | Full `getSettings()` struct |
 | `fassets_get_collateral_types` | Vault and pool collateral tokens and ratios |
-| `fassets_list_agents` | Available agents (fee, free lots, status, name) or all vaults |
+| `fassets_list_agents` | Available agents (fee, free lots, status, name) and the lot size, or all vaults |
 | `fassets_get_agent_info` | Full agent state plus AgentOwnerRegistry name, description, icon, and terms |
 | `fassets_get_minting_info` | Core Vault address, fees, live hourly and daily rate-limit windows, large-mint threshold, cap headroom |
 | `fassets_prepare_minting_payment` | Plan the XRPL payment: gross amount, fee split, memo, rate-limit preflight |
@@ -367,7 +367,7 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 | `ftso_list_feeds` | Block-latency feeds from `FastUpdatesConfiguration` (index, feed id, name, category) |
 | `ftso_lookup_feed` | One feed in one call: id, category, block-latency index and current value, latest anchor value and turnout, a Solidity read snippet. Tries every category and suggests close matches |
 | `ftso_feed_id` | Encode a feed name (`BTC` → `BTC/USD`) to its bytes21 id, or decode an id (offline) |
-| `ftso_get_feeds` | Current block-latency values via `FtsoV2.getFeedsById` (value, decimals, price, timestamp) |
+| `ftso_get_feeds` | Current block-latency values via `FtsoV2.getFeedsById` (value, decimals, price, timestamp). Unknown feeds are listed in `unknownFeeds` and the rest are still returned; the call fails only when no feed is known |
 | `ftso_get_cross_rate` | Cross pair from two feeds with a shared quote, for example BTC/ETH = BTC/USD ÷ ETH/USD |
 | `ftso_get_anchor_feeds` | Scaling anchor values with Merkle proofs from the DA Layer, verified with `FtsoV2.verifyFeedData` |
 | `ftso_get_volatility_incentive` | `FastUpdateIncentiveManager` state (sample size, price, range) and recent update counts |
@@ -454,7 +454,7 @@ Both tools read the live site at `https://dev.flare.network`. Search fetches eve
 
 | Tool | Description |
 |---|---|
-| `governance_list_proposals` | FIP, SIP, and STP proposals, newest first: title, created date, status, voting outcome, Flare Portal voting link, and proposals.flare.network link. Filter by series, outcome, or text |
+| `governance_list_proposals` | FIP, SIP, and STP proposals, newest first: title, created date, status, voting outcome, Flare Portal voting link, and proposals.flare.network link. Filter by series, outcome, or text. `limit` caps the list (default 20); `total` counts every match |
 | `governance_get_proposal` | One proposal (`FIP.16`, `sip5`, `STP_13`): metadata table, brief description, section headings, optionally the full Markdown |
 
 Proposals come from [flare-foundation/governance-proposals](https://github.com/flare-foundation/governance-proposals) and are cached for an hour. Listing uses the GitHub API.

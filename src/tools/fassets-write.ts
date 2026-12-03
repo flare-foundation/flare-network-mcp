@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { formatEther, parseEther, zeroAddress, type AbiParameter, type Address } from "viem";
 import { z } from "zod";
 import { iAssetManagerAbi, iFAssetAbi, iMintingTagManagerAbi } from "../core/abis.js";
@@ -23,7 +22,7 @@ import {
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** Re-hydrates a JSON proof against the AssetManager function's own Proof parameter. */
 function proofArg(functionName: string, proof: unknown) {
@@ -50,11 +49,11 @@ async function mintingTagManager(network: NetworkName | undefined, fasset?: stri
   return { ...s, tm: { address, abi: iMintingTagManagerAbi } as const };
 }
 
-export function registerFAssetsWriteTools(server: McpServer) {
+export function registerFAssetsWriteTools(tools: ToolList) {
   // ---------------------------------------------------------------- Minting via Core Vault
 
   defineTool(
-    server,
+    tools,
     "fassets_build_execute_minting",
     {
       title: "Build Core Vault minting transaction",
@@ -76,7 +75,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_mark_unblocked_minting_allowed",
     {
       title: "Build mark-unblocked-minting transaction",
@@ -105,7 +104,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Minting tags
 
   defineTool(
-    server,
+    tools,
     "fassets_build_reserve_minting_tag",
     {
       title: "Build reserve-minting-tag transaction",
@@ -133,7 +132,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_set_minting_tag_recipient",
     {
       title: "Build set-minting-tag-recipient transaction",
@@ -155,7 +154,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_set_minting_tag_executor",
     {
       title: "Build set-minting-tag-executor transaction",
@@ -184,7 +183,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_transfer_minting_tag",
     {
       title: "Build transfer-minting-tag transaction",
@@ -208,7 +207,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Legacy minting (collateral reservation)
 
   defineTool(
-    server,
+    tools,
     "fassets_build_legacy_reserve_collateral",
     {
       title: "Build legacy collateral-reservation transaction",
@@ -272,7 +271,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_legacy_execute_minting",
     {
       title: "Build legacy minting transaction",
@@ -302,7 +301,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Redemption
 
   defineTool(
-    server,
+    tools,
     "fassets_build_redeem",
     {
       title: "Build redeem transaction",
@@ -376,7 +375,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_build_redemption_payment_default",
     {
       title: "Build redemption-default transaction",
@@ -416,7 +415,7 @@ export function registerFAssetsWriteTools(server: McpServer) {
   // ---------------------------------------------------------------- Token
 
   defineTool(
-    server,
+    tools,
     "fassets_build_transfer",
     {
       title: "Build FAsset transfer transaction",

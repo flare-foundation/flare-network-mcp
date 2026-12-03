@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { formatUnits, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import { iAgentOwnerRegistryAbi, iAssetManagerAbi, iFAssetAbi, iMintingTagManagerAbi } from "../core/abis.js";
@@ -35,7 +34,7 @@ import {
   readAnnotations,
   uintParam,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 async function context(network: Parameters<typeof getNetworkConfig>[0], fasset?: string) {
   const cfg = getNetworkConfig(network);
@@ -92,9 +91,9 @@ const rateWindowOut = z.object({
 const structOut = (what: string) =>
   z.record(z.string(), z.unknown()).describe(`${what} struct as returned by the contract; integers are decimal strings`);
 
-export function registerFAssetsReadTools(server: McpServer) {
+export function registerFAssetsReadTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "fassets_list",
     {
       title: "List FAssets",
@@ -131,7 +130,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_info",
     {
       title: "Get FAsset info",
@@ -183,7 +182,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_settings",
     {
       title: "Get FAsset settings",
@@ -206,7 +205,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_collateral_types",
     {
       title: "Get collateral types",
@@ -253,7 +252,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_list_agents",
     {
       title: "List FAsset agents",
@@ -271,6 +270,7 @@ export function registerFAssetsReadTools(server: McpServer) {
         network: networkOut,
         fasset: z.string(),
         total: z.string(),
+        lotSize: amountOut.optional().describe("One lot; free collateral in the underlying asset = freeCollateralLots × lotSize"),
         agents: z
           .array(
             z.union([
@@ -293,17 +293,16 @@ export function registerFAssetsReadTools(server: McpServer) {
       annotations: readAnnotations,
     },
     async ({ network, fasset, all, start = 0, limit = 100, withNames = true }) => {
-      const { cfg, ctx, client, am } = await context(network, fasset);
+      const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const end = BigInt(start + limit);
       if (all) {
         const [agents, total] = await client.readContract({ ...am, functionName: "getAllAgents", args: [BigInt(start), end] });
         return { network: cfg.name, fasset: ctx.symbol, total, agents };
       }
-      const [agents, total] = await client.readContract({
-        ...am,
-        functionName: "getAvailableAgentsDetailedList",
-        args: [BigInt(start), end],
-      });
+      const [[agents, total], settings] = await Promise.all([
+        client.readContract({ ...am, functionName: "getAvailableAgentsDetailedList", args: [BigInt(start), end] }),
+        client.readContract({ ...am, functionName: "getSettings" }),
+      ]);
       const rows = await Promise.all(
         agents.map(async (a) => ({
           agentVault: a.agentVault,
@@ -317,12 +316,18 @@ export function registerFAssetsReadTools(server: McpServer) {
           mintingPoolCollateralRatio: bipsToPercent(a.mintingPoolCollateralRatioBIPS),
         })),
       );
-      return { network: cfg.name, fasset: ctx.symbol, total, agents: rows };
+      return {
+        network: cfg.name,
+        fasset: ctx.symbol,
+        total,
+        lotSize: fmt(settings.lotSizeAMG * settings.assetMintingGranularityUBA),
+        agents: rows,
+      };
     },
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_agent_info",
     {
       title: "Get agent info",
@@ -373,7 +378,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_minting_info",
     {
       title: "Get minting info (Core Vault)",
@@ -458,7 +463,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_prepare_minting_payment",
     {
       title: "Prepare minting payment (Core Vault)",
@@ -544,7 +549,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_encode_minting_memo",
     {
       title: "Encode minting memo",
@@ -568,7 +573,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_minting_status",
     {
       title: "Get minting status",
@@ -610,7 +615,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_minting_tags",
     {
       title: "Get minting tags",
@@ -680,7 +685,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_collateral_reservation",
     {
       title: "Get collateral reservation",
@@ -750,7 +755,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_redemption_info",
     {
       title: "Get redemption info",
@@ -874,7 +879,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_redemption_request",
     {
       title: "Get redemption request",
@@ -926,7 +931,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_redemption_queue",
     {
       title: "Get redemption queue",
@@ -962,7 +967,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_core_vault_info",
     {
       title: "Get Core Vault info",
@@ -1028,7 +1033,7 @@ export function registerFAssetsReadTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fassets_get_balance",
     {
       title: "Get FAsset balance",

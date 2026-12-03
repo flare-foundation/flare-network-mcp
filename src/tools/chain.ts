@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import {
   BaseError,
   encodeEventTopics,
@@ -33,7 +32,7 @@ import { getNetworkConfig, NETWORKS, type NetworkName } from "../core/config.js"
 import { amount } from "../core/format.js";
 import { getContractAddress } from "../core/registry.js";
 import { amountOut, networkOut, networkParam, readAnnotations } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const txHashParam = z
   .string()
@@ -185,9 +184,9 @@ const logOut = z.object({
   amount: z.string().optional().describe("Formatted token amount for ERC-20 Transfer/Approval"),
 });
 
-export function registerChainTools(server: McpServer) {
+export function registerChainTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "chain_get_status",
     {
       title: "Chain status",
@@ -282,7 +281,7 @@ export function registerChainTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "chain_get_block",
     {
       title: "Get block",
@@ -366,7 +365,7 @@ export function registerChainTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "chain_get_transaction",
     {
       title: "Get transaction",
@@ -466,7 +465,7 @@ export function registerChainTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "chain_get_logs",
     {
       title: "Get logs",

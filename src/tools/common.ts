@@ -48,9 +48,7 @@ export const uintParam = (description: string) =>
     })
     .describe(description);
 
-export const fromParam = optionalAddressParam(
-  "Address to simulate the transaction from (your wallet address).",
-);
+export const fromParam = optionalAddressParam("Address to simulate the transaction from (your wallet address).");
 
 export const decimalAmountParam = (description: string) =>
   z

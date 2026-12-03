@@ -1,5 +1,6 @@
 // Temporary: old (main) vs new (branch) Docker images, side by side. Deleted after the run.
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
 import { createServer as createHttp } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
@@ -37,23 +38,25 @@ for (const [name, { otlp }] of Object.entries(IMAGES)) {
 }
 
 // ---------- start containers
-const memMiB = (name) => {
-  const v = docker("stats", "--no-stream", "--format", "{{.MemUsage}}", name).split("/")[0].trim();
+const run = promisify(execFile);
+const memMiB = async (name) => {
+  const { stdout } = await run("docker", ["stats", "--no-stream", "--format", "{{.MemUsage}}", name]);
+  const v = stdout.split("/")[0].trim();
   const n = parseFloat(v);
   return v.endsWith("GiB") ? n * 1024 : v.endsWith("KiB") ? n / 1024 : n;
 };
 for (const [name, c] of Object.entries(IMAGES)) {
   try { docker("rm", "-f", `cmp-${name}`); } catch {}
   const t = Date.now();
-  docker("run", "-d", "--name", `cmp-${name}`, "-p", `127.0.0.1:${c.port}:3000`, "--add-host=host.docker.internal:host-gateway",
-    "-e", "MCP_ALLOWED_ORIGINS=127.0.0.1", "-e", `OTEL_EXPORTER_OTLP_ENDPOINT=http://host.docker.internal:${c.otlp}`,
+  docker("run", "-d", "--name", `cmp-${name}`, "--network", "host", "--memory", "384m", "-e", "HOST=127.0.0.1", "-e", `PORT=${c.port}`,
+    "-e", "MCP_ALLOWED_ORIGINS=127.0.0.1", "-e", `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:${c.otlp}`,
     "-e", "OTEL_EXPORTER_OTLP_PROTOCOL=http/json", "-e", "OTEL_METRIC_EXPORT_INTERVAL=2000", "-e", "OTEL_BSP_SCHEDULE_DELAY=500",
     "-e", `OTEL_SERVICE_NAME=flare-mcp-${name}`, c.image);
   for (let i = 0; i < 100; i++) { if (await fetch(`http://127.0.0.1:${c.port}/health`).then((r) => r.ok, () => false)) break; await sleep(100); }
   c.startupMs = Date.now() - t;
 }
 await sleep(5000);
-const idle = { old: memMiB("cmp-old"), new: memMiB("cmp-new") };
+const idle = { old: await memMiB("cmp-old"), new: await memMiB("cmp-new") };
 row("startup", "time to healthy /health (ms)", IMAGES.old.startupMs, IMAGES.new.startupMs);
 row("startup", "idle memory (MiB)", idle.old.toFixed(1), idle.new.toFixed(1));
 const size = (img) => (Number(docker("image", "inspect", img, "--format", "{{.Size}}")) / 1e6).toFixed(0);
@@ -97,6 +100,10 @@ for (const [name, args] of [...deterministic, ...live]) {
   if (equal) same++; else diffs.push(`${name}: old ${o.ok ? "ok" : "ERR " + o.text.slice(0, 70)} / new ${n.ok ? "ok" : "ERR " + n.text.slice(0, 70)}`);
   if (n.ok && isDeepStrictEqual(n.json, n.structured)) structuredOk++;
 }
+{
+  const [o, n] = await Promise.all([call(c25.old, "docs_search", { query: "FTSO price feeds", limit: 3 }), call(c25.new, "docs_search", { query: "FTSO price feeds", limit: 3 })]);
+  row("tools", "docs_search, warm retry", o.ok, n.ok && isDeepStrictEqual(o.json, n.json) ? "ok, identical" : n.ok);
+}
 const total = deterministic.length + live.length;
 row("tools", `${total} calls: same result (exact or same structure)`, "-", `${same}/${total}`, same === total);
 row("tools", "new: structuredContent equals text", "-", `${structuredOk}/${total}`);
@@ -133,7 +140,8 @@ const work = [
 const work26 = [[rpc("tools/call", { name: "ftso_feed_id", arguments: { feed: "btc" }, _meta: ENV26 }), { "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "tools/call", "Mcp-Name": "ftso_feed_id" }]];
 async function load(n, total, items) {
   const lat = []; let errors = 0, i = 0, peak = 0;
-  const sampler = setInterval(() => { try { peak = Math.max(peak, memMiB(`cmp-${n}`)); } catch {} }, 500);
+  let sampling = true;
+  const sampler = (async () => { while (sampling) { peak = Math.max(peak, await memMiB(`cmp-${n}`).catch(() => 0)); } })();
   const t = Date.now();
   await Promise.all(Array.from({ length: 25 }, async () => {
     while (i < total) {
@@ -144,18 +152,19 @@ async function load(n, total, items) {
       if (st !== 200) errors++;
     }
   }));
-  clearInterval(sampler);
+  sampling = false;
+  await sampler;
   lat.sort((a, b) => a - b);
   const p = (q) => lat[Math.floor(q * (lat.length - 1))].toFixed(1);
   return { rps: (total / ((Date.now() - t) / 1000)).toFixed(0), p50: p(0.5), p95: p(0.95), p99: p(0.99), errors, peak };
 }
 const after = { old: [], new: [] };
-for (let round = 1; round <= 3; round++) {
+for (let round = 1; round <= 5; round++) {
   for (const n of ["old", "new"]) {
-    const r = await load(n, 1500, work);
-    await sleep(3000);
-    after[n].push(memMiB(`cmp-${n}`));
-    results.push({ section: "load", check: `round ${round} (2025, 1500 req, c=25): req/s | p50/p95/p99 ms | errors | peak MiB`, [n]: `${r.rps} | ${r.p50}/${r.p95}/${r.p99} | ${r.errors} | ${r.peak.toFixed(0)}`, ok: r.errors === 0 });
+    const r = await load(n, 2000, work);
+    await sleep(10000);
+    after[n].push(await memMiB(`cmp-${n}`));
+    results.push({ section: "load", check: `round ${round} (2025, 2000 req, c=25): req/s | p50/p95/p99 ms | errors | peak MiB`, [n]: `${r.rps} | ${r.p50}/${r.p95}/${r.p99} | ${r.errors} | ${r.peak.toFixed(0)}`, ok: r.errors === 0 });
   }
 }
 const merged = [];
@@ -166,8 +175,10 @@ for (const r of results) {
 }
 results.length = 0; results.push(...merged);
 row("load", "memory after each round, settled (MiB)", after.old.map((m) => m.toFixed(0)).join(" → "), after.new.map((m) => m.toFixed(0)).join(" → "));
-const r26 = await load("new", 1500, work26);
-row("load", "2026 tools/call (1500 req, c=25): req/s | p50/p95/p99 | errors", "n/a", `${r26.rps} | ${r26.p50}/${r26.p95}/${r26.p99} | ${r26.errors}`, r26.errors === 0);
+const r26 = await load("new", 2000, work26);
+row("load", "2026 tools/call (2000 req, c=25): req/s | p50/p95/p99 | errors | peak MiB", "n/a", `${r26.rps} | ${r26.p50}/${r26.p95}/${r26.p99} | ${r26.errors} | ${r26.peak.toFixed(0)}`, r26.errors === 0);
+const oom = (n) => docker("inspect", `cmp-${n}`, "--format", "{{.State.OOMKilled}} restarts={{.RestartCount}} running={{.State.Running}}");
+row("load", "under 384 MiB limit: OOM-killed / restarts / running", oom("old"), oom("new"), oom("new").startsWith("false"));
 
 // ---------- telemetry
 await sleep(6000);
@@ -186,7 +197,7 @@ row("telemetry", "other metric names", [...sinks.old.metrics.keys()].filter((k) 
 // ---------- shutdown
 for (const n of ["old", "new"]) {
   const t = Date.now();
-  docker("stop", "-t", "10", `cmp-${n}`);
+  await run("docker", ["stop", "-t", "10", `cmp-${n}`]);
   IMAGES[n].stopMs = Date.now() - t;
   IMAGES[n].exit = docker("inspect", `cmp-${n}`, "--format", "{{.State.ExitCode}}");
   docker("rm", `cmp-${n}`);

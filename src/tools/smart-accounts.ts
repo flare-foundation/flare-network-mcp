@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import {
   encodeFunctionData,
   type Abi,
@@ -57,7 +56,7 @@ import {
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const saNetworkParam = networkParam.describe(
   "Flare network with Smart Accounts: flare (mainnet, default) or coston2. Not on Songbird/Coston.",
@@ -180,9 +179,9 @@ const decodedInstructionOut = z.object({
 
 const tokenBalanceOut = amountOut.extend({ token: z.string().optional() });
 
-export function registerSmartAccountTools(server: McpServer) {
+export function registerSmartAccountTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "sa_get_info",
     {
       title: "Smart Accounts: overview",
@@ -262,7 +261,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_get_account",
     {
       title: "Smart Accounts: get account",
@@ -343,7 +342,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_encode_instruction",
     {
       title: "Smart Accounts: encode instruction",
@@ -426,7 +425,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_decode_instruction",
     {
       title: "Smart Accounts: decode instruction",
@@ -440,7 +439,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_build_custom_instruction",
     {
       title: "Smart Accounts: build custom instruction",
@@ -547,7 +546,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_build_recovery_instruction",
     {
       title: "Smart Accounts: build recovery memo",
@@ -633,7 +632,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_build_executor_transaction",
     {
       title: "Build Smart Accounts executor transaction",
@@ -675,7 +674,7 @@ export function registerSmartAccountTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "sa_check_transaction",
     {
       title: "Smart Accounts: check XRPL transaction",

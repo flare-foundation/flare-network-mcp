@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { formatEther } from "viem";
 import { z } from "zod";
 import { iFastUpdateIncentiveManagerAbi, iFastUpdaterAbi } from "../core/abis.js";
@@ -6,6 +5,8 @@ import { getPublicClient } from "../core/clients.js";
 import { getNetworkConfig } from "../core/config.js";
 import {
   assertFeedsSupported,
+  splitSupportedFeeds,
+  unsupportedFeedsError,
   decodeFeedId,
   encodeFeedId,
   FEED_CATEGORIES,
@@ -30,7 +31,7 @@ import {
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const categoryParam = z
   .enum(Object.keys(FEED_CATEGORIES) as [FeedCategory, ...FeedCategory[]])
@@ -74,9 +75,9 @@ const anchorBodyOut = z.object({
   decimals: z.number(),
 });
 
-export function registerFtsoTools(server: McpServer) {
+export function registerFtsoTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "ftso_list_feeds",
     {
       title: "FTSO: list feeds",
@@ -105,7 +106,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_feed_id",
     {
       title: "FTSO: encode or decode feed id",
@@ -122,7 +123,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_lookup_feed",
     {
       title: "FTSO: look up a feed",
@@ -219,7 +220,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_get_feeds",
     {
       title: "FTSO: get block-latency feed values",
@@ -241,13 +242,18 @@ export function registerFtsoTools(server: McpServer) {
             price: z.string(),
           }),
         ),
+        unknownFeeds: z
+          .array(z.object({ name: z.string(), feedId: z.string() }))
+          .optional()
+          .describe("Requested feeds that are not block-latency feeds on this network; the others are still returned"),
       }),
       annotations: readAnnotations,
     },
     async ({ network, feeds, category }) => {
       const cfg = getNetworkConfig(network);
-      const feedIds = feeds.map((f) => resolveFeedId(f, category));
-      await assertFeedsSupported(cfg.name, feedIds);
+      const requested = feeds.map((f) => resolveFeedId(f, category));
+      const { known: feedIds, unknown } = await splitSupportedFeeds(cfg.name, requested);
+      if (!feedIds.length) throw unsupportedFeedsError(cfg.name, unknown);
       const { ftsoV2, fee, timestamp, values, decimals } = await readFeeds(cfg.name, feedIds);
       return {
         network: cfg.name,
@@ -261,12 +267,13 @@ export function registerFtsoTools(server: McpServer) {
           decimals: decimals[i],
           price: formatFeedValue(values[i], decimals[i]),
         })),
+        ...(unknown.length ? { unknownFeeds: unknown.map((feedId) => ({ name: decodeFeedId(feedId).name, feedId })) } : {}),
       };
     },
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_get_cross_rate",
     {
       title: "FTSO: cross rate",
@@ -311,7 +318,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_get_anchor_feeds",
     {
       title: "FTSO: get anchor (Scaling) feeds",
@@ -370,7 +377,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_get_volatility_incentive",
     {
       title: "FTSO: volatility incentive status",
@@ -448,7 +455,7 @@ export function registerFtsoTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "ftso_build_volatility_incentive",
     {
       title: "Build FTSO volatility-incentive transaction",

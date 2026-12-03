@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { getAddress, zeroAddress, type Address } from "viem";
 import { z } from "zod";
 import {
@@ -28,7 +27,7 @@ import {
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 import { wNatContext } from "./wnat.js";
 
 const percentToBips = (percent: string) => {
@@ -193,9 +192,9 @@ const stakesOut = z.object({
   total: amountOut,
 });
 
-export function registerDelegationTools(server: McpServer) {
+export function registerDelegationTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "delegation_list_providers",
     {
       title: "Delegation: list FTSO data providers",
@@ -319,7 +318,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "delegation_get_status",
     {
       title: "Delegation: account status",
@@ -386,7 +385,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "delegation_build_delegate",
     {
       title: "Build delegation transaction",
@@ -446,7 +445,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "delegation_build_undelegate_all",
     {
       title: "Build undelegate transaction",
@@ -474,7 +473,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "rewards_get_state",
     {
       title: "Rewards: unclaimed delegation and staking rewards",
@@ -538,7 +537,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "rewards_build_claim",
     {
       title: "Build reward-claim transaction",
@@ -591,7 +590,7 @@ export function registerDelegationTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "staking_get_stakes",
     {
       title: "Staking: P-chain stakes",

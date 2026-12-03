@@ -1,5 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { DEFAULT_NETWORK } from "../core/config.js";
+import type { ToolList } from "../tools/define.js";
 import { PROMPT_NAMES, registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { skillCatalog } from "./skills.js";
@@ -23,6 +24,27 @@ import { registerWNatTools } from "../tools/wnat.js";
 const STATIC = { cacheScope: "public", ttlMs: 60 * 60 * 1000 } as const;
 
 const skillNames = skillCatalog?.entries.map((skill) => skill.frontmatter.name) ?? [];
+
+const tools: ToolList = [];
+for (const define of [
+  registerRegistryTools,
+  registerChainTools,
+  registerContractTools,
+  registerFAssetsReadTools,
+  registerFAssetsWriteTools,
+  registerFdcTools,
+  registerFtsoTools,
+  registerFccTools,
+  registerSmartAccountTools,
+  registerWNatTools,
+  registerDelegationTools,
+  registerRngTools,
+  registerPChainTools,
+  registerGovernanceTools,
+  registerDocsTools,
+]) {
+  define(tools);
+}
 
 /** A fully configured MCP server. HTTP mode creates one per request (stateless). The server is read-only. */
 export function createServer(): McpServer {
@@ -60,21 +82,7 @@ export function createServer(): McpServer {
     },
   );
 
-  registerRegistryTools(server);
-  registerChainTools(server);
-  registerContractTools(server);
-  registerFAssetsReadTools(server);
-  registerFAssetsWriteTools(server);
-  registerFdcTools(server);
-  registerFtsoTools(server);
-  registerFccTools(server);
-  registerSmartAccountTools(server);
-  registerWNatTools(server);
-  registerDelegationTools(server);
-  registerRngTools(server);
-  registerPChainTools(server);
-  registerGovernanceTools(server);
-  registerDocsTools(server);
+  for (const { name, config, handler } of tools) server.registerTool(name, config, handler as never);
   registerResources(server);
   registerPrompts(server);
   skillCatalog?.attach(server);

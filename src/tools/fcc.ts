@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { BaseError, ContractFunctionRevertedError, formatEther, type Address } from "viem";
 import { z } from "zod";
 import { getPublicClient } from "../core/clients.js";
@@ -14,7 +13,7 @@ import {
   toBytes32Name,
 } from "../protocols/fcc.js";
 import { addressParam, amountOut, hexParam, networkOut, networkParam, readAnnotations, uintParam } from "./common.js";
-import { defineTool } from "./define.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** FCC is not on Flare mainnet yet: fall back to Coston2 when the server default is mainnet. */
 const FCC_DEFAULT_NETWORK: NetworkName = DEFAULT_NETWORK === "flare" ? "coston2" : DEFAULT_NETWORK;
@@ -61,9 +60,9 @@ const teeMachineOut = z.object({
 
 const bytes32NameOut = z.object({ name: z.string(), bytes32: z.string() });
 
-export function registerFccTools(server: McpServer) {
+export function registerFccTools(tools: ToolList) {
   defineTool(
-    server,
+    tools,
     "fcc_get_info",
     {
       title: "FCC: overview",
@@ -130,7 +129,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_list_extensions",
     {
       title: "FCC: list extensions",
@@ -198,7 +197,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_get_extension",
     {
       title: "FCC: get extension",
@@ -290,7 +289,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_list_tee_machines",
     {
       title: "FCC: list TEE machines",
@@ -327,7 +326,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_get_tee_machine",
     {
       title: "FCC: get TEE machine",
@@ -361,7 +360,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_get_operation_fee",
     {
       title: "FCC: instruction fee",
@@ -411,7 +410,7 @@ export function registerFccTools(server: McpServer) {
   );
 
   defineTool(
-    server,
+    tools,
     "fcc_get_instruction",
     {
       title: "FCC: instruction status and result",
