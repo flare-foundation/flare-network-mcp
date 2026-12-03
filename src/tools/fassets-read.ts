@@ -31,6 +31,7 @@ import {
   networkOut,
   networkParam,
   optionalAddressParam,
+  pureAnnotations,
   readAnnotations,
   uintParam,
 } from "./common.js";
@@ -560,7 +561,7 @@ export function registerFAssetsReadTools(tools: ToolList) {
         executor: optionalAddressParam("Executor allowed to finalize (48-byte format). Zero address = anyone."),
       }),
       outputSchema: z.object({ memoData: z.string(), lengthBytes: z.number(), format: z.string() }),
-      annotations: { readOnlyHint: true, openWorldHint: false },
+      annotations: pureAnnotations,
     },
     async ({ recipient, executor }) => {
       const memo = encodeMintingMemo(recipient, executor);

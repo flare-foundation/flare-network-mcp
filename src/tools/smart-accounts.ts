@@ -51,6 +51,7 @@ import {
   networkParam,
   preparedTxOut,
   proofParam,
+  pureAnnotations,
   readAnnotations,
   txAnnotations,
   uintParam,
@@ -374,7 +375,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         xrplPayment: xrplPaymentOut,
         note: z.string(),
       }),
-      annotations: readAnnotations,
+      annotations: txAnnotations,
     },
     async ({ network, instruction, walletId = 0, amount: amountStr, lots, period, date, recipient, vaultId }) => {
       const cfg = getNetworkConfig(network);
@@ -433,7 +434,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         "Decode a 32-byte payment-reference instruction or a direct-minting memo (0xFE, 0xFF, 0xE0, 0xE1, 0xE2, 0xD0, 0xD1) into its fields. Offline.",
       inputSchema: z.object({ data: hexParam("Instruction or memo bytes (XRPL MemoData with 0x prefix)") }),
       outputSchema: decodedInstructionOut,
-      annotations: { readOnlyHint: true },
+      annotations: pureAnnotations,
     },
     async ({ data }) => decodeInstruction(data),
   );
@@ -477,7 +478,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         nextSteps: z.string(),
         warnings: z.array(z.string()),
       }),
-      annotations: readAnnotations,
+      annotations: txAnnotations,
     },
 
     async ({ network, xrplAddress, calls: rawCalls, variant = "fe", netMintAmount, walletId = 0, executorFee, nonce: nonceOverride }) => {
@@ -576,7 +577,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         xrplPayment: xrplPaymentOut,
         paymentBreakdown: paymentBreakdownOut,
       }),
-      annotations: readAnnotations,
+      annotations: txAnnotations,
     },
     async ({ network, xrplAddress, kind, targetTxId, newNonce, netMintAmount = "1", walletId = 0, executorFee }) => {
       const cfg = getNetworkConfig(network);

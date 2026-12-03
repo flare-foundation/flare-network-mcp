@@ -26,6 +26,7 @@ import {
   optionalAddressParam,
   preparedTxOut,
   proofParam,
+  pureAnnotations,
   readAnnotations,
   txAnnotations,
   uintParam,
@@ -178,7 +179,7 @@ export function registerFdcTools(tools: ToolList) {
         })
         .partial()
         .extend({ attestationTypes: z.array(attestationBriefOut).optional().describe("Every type, when attestationType is omitted") }),
-      annotations: { readOnlyHint: true },
+      annotations: pureAnnotations,
     },
     async ({ attestationType }) => {
       if (attestationType) return describeAttestationType(attestationType);
@@ -417,7 +418,7 @@ export function registerFdcTools(tools: ToolList) {
         abiSignature: abiSignatureParam,
       }),
       outputSchema: z.object({ decoded: z.unknown().describe("Decoded struct") }),
-      annotations: { readOnlyHint: true },
+      annotations: pureAnnotations,
     },
     async ({ abiEncodedData, abiSignature }) => {
       const param = JSON.parse(abiSignature) as AbiParameter;
