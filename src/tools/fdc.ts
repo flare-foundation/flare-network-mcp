@@ -2,7 +2,7 @@ import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type 
 import { z } from "zod";
 import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
-import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getNetworkConfig, MAX_WAIT_SECONDS, type NetworkName } from "../core/config.js";
 import {
   ATTESTATION_TYPES,
   defaultSourceChain,
@@ -329,7 +329,7 @@ export function registerFdcTools(tools: ToolList) {
         abiEncodedRequest: hexParam("The exact abiEncodedRequest that was submitted"),
         roundId: uintParam("Voting round id").optional(),
         requestTxHash: hexParam("Transaction hash of the FdcHub.requestAttestation call").optional(),
-        timeoutSeconds: z.number().int().min(0).max(600).optional().describe("How long to wait for finalization (default 240)"),
+        timeoutSeconds: z.number().int().min(0).max(600).optional().describe("Seconds to wait (default 240, at most 20 over HTTP)"),
       }),
       outputSchema: z.object({
         network: networkOut,
@@ -337,6 +337,8 @@ export function registerFdcTools(tools: ToolList) {
         roundId: z.string(),
         status: z.enum(["ready", "pending"]),
         reason: z.string().optional().describe("Why the proof is not available yet"),
+        nextStep: z.string().optional().describe("What to do when the proof is pending"),
+        retryAfterSeconds: z.number().optional().describe("When the proof should be ready, in seconds"),
         proof: z
           .object({ merkleProof: z.array(z.string()), data: z.unknown().describe("Decoded response struct") })
           .optional()
@@ -344,12 +346,12 @@ export function registerFdcTools(tools: ToolList) {
       }),
       annotations: readAnnotations,
     },
-    async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }) => {
+    async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }, signal) => {
       const cfg = getNetworkConfig(network);
       const round = roundId ?? (requestTxHash ? await roundIdForTx(cfg.name, requestTxHash) : undefined);
       if (round === undefined) throw new Error("Provide roundId or requestTxHash.");
-      const result = await getProof(cfg.name, attestationType, round, abiEncodedRequest, timeoutSeconds);
-      return { network: cfg.name, attestationType, roundId: round, ...result };
+      const wait = Math.min(timeoutSeconds, MAX_WAIT_SECONDS);
+      return { network: cfg.name, attestationType, ...(await getProof(cfg.name, attestationType, round, abiEncodedRequest, wait, signal)) };
     },
   );
 

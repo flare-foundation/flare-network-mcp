@@ -87,7 +87,10 @@ export function recordSession(name: unknown) {
 }
 
 /** Runs a tool call in a span and records its duration. Errors are recorded by class name and rethrown. */
-export function instrument<A, R>(name: string, run: (args: A) => Promise<R>): (args: A, ctx: ServerContext) => Promise<R> {
+export function instrument<A, R>(
+  name: string,
+  run: (args: A, ctx: ServerContext) => Promise<R>,
+): (args: A, ctx: ServerContext) => Promise<R> {
   return (input, ctx) => {
     const network = (input as { network?: unknown } | undefined)?.network;
     const envelope = ctx.mcpReq?.envelope as Record<string, unknown> | undefined;
@@ -109,7 +112,7 @@ export function instrument<A, R>(name: string, run: (args: A) => Promise<R>): (a
     const start = performance.now();
     return tracer.startActiveSpan(`tools/call ${name}`, { kind: SpanKind.SERVER, attributes: spanAttributes }, async (span) => {
       try {
-        return await run(input);
+        return await run(input, ctx);
       } catch (error) {
         attributes["error.type"] = error instanceof Error ? error.name : "_OTHER";
         span.recordException(error instanceof Error ? error : String(error));

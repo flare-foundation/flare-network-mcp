@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { decodeAbiParameters, toHex, type AbiParameter, type Hex } from "viem";
 import { iFdcVerificationAbi, iRelayAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
@@ -57,6 +58,7 @@ export async function prepareRequest(
       sourceId: toBytes32(sourceId),
       requestBody,
     }),
+    signal: AbortSignal.timeout(10_000),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`Verifier ${url} returned ${res.status}: ${text.slice(0, 500)}`);
@@ -245,11 +247,26 @@ export function describeAttestationType(attestationType: AttestationType) {
   };
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type DaRound = { voting_round_id: number; start_timestamp: number };
+
+/** Calls the DA Layer. Gives up after 4 s, or when `signal` aborts. */
+async function daLayer<T>(network: NetworkName, path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
+  const timeout = AbortSignal.timeout(4_000);
+  const res = await fetch(`${getNetworkConfig(network).daLayerUrl}${path}`, {
+    method: body ? "POST" : "GET",
+    headers: { "Content-Type": "application/json", ...(DA_LAYER_API_KEY ? { "X-API-KEY": DA_LAYER_API_KEY } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`DA Layer returned ${res.status}: ${text.slice(0, 200)}`);
+  return JSON.parse(text) as T;
+}
 
 /**
- * Waits for the round to finalize, fetches the proof from the DA Layer and decodes the response
- * into the `{ merkleProof, data }` struct the AssetManager expects.
+ * Fetches the proof once the DA Layer has the round, decoded into the `{ merkleProof, data }` struct the AssetManager
+ * expects. A round that is due within `timeoutSeconds` is waited for; otherwise the result is `pending` with when to
+ * retry. Stops when `signal` aborts.
  */
 export async function getProof(
   network: NetworkName,
@@ -257,48 +274,45 @@ export async function getProof(
   roundId: bigint,
   abiEncodedRequest: Hex,
   timeoutSeconds: number,
+  signal?: AbortSignal,
 ) {
-  const cfg = getNetworkConfig(network);
+  const round = Number(roundId);
   const deadline = Date.now() + timeoutSeconds * 1000;
+  for (;;) {
+    const { active, latest_fdc: latest } = await daLayer<{ active: DaRound; latest_fdc: DaRound }>(network, "/api/v0/fsp/status", signal);
 
-  while (!(await isRoundFinalized(network, roundId))) {
-    if (Date.now() > deadline)
+    if (round <= latest.voting_round_id) {
+      const res = await daLayer<{ response_hex: Hex; proof?: Hex[] }>(network, "/api/v1/fdc/proof-by-request-round-raw", signal, {
+        votingRoundId: round,
+        requestBytes: abiEncodedRequest,
+      });
+      const dataParam = proofAbiParam(attestationType).components.find((c) => c.name === "data")!;
+      const [data] = decodeAbiParameters([dataParam], res.response_hex);
+      return { status: "ready" as const, roundId, proof: { merkleProof: res.proof ?? [], data } };
+    }
+    if (round > active.voting_round_id) {
       return {
         status: "pending" as const,
-        reason: `Round ${roundId} not finalized yet. Retry in a minute (rounds finalize within ~90-180s).`,
+        roundId,
+        reason: `Round ${round} has not started yet; the current round is ${active.voting_round_id}.`,
+        nextStep: "Check roundId, or pass requestTxHash so the round is derived from the FdcHub submission.",
       };
-    await sleep(10_000);
-  }
-
-  const url = `${cfg.daLayerUrl}/api/v1/fdc/proof-by-request-round-raw`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (DA_LAYER_API_KEY) headers["X-API-KEY"] = DA_LAYER_API_KEY;
-
-  let last = "";
-  do {
-    const res = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ votingRoundId: Number(roundId), requestBytes: abiEncodedRequest }),
-    });
-    last = await res.text();
-    if (res.ok) {
-      const json = JSON.parse(last) as { response_hex?: Hex; proof?: Hex[] };
-      if (json.response_hex) {
-        const param = proofAbiParam(attestationType);
-        const dataParam = param.components.find((c) => c.name === "data")!;
-        const [data] = decodeAbiParameters([dataParam], json.response_hex);
-        return { status: "ready" as const, roundId, proof: { merkleProof: json.proof ?? [], data } };
-      }
-    } else if (res.status === 400) {
-      throw new Error(
-        `DA Layer rejected the request (400): ${last.slice(0, 300)}. The request was probably not submitted in round ${roundId}, or the request bytes differ.`,
-      );
     }
-    await sleep(5_000);
-  } while (Date.now() < deadline);
 
-  return { status: "pending" as const, reason: `DA Layer has no proof yet for round ${roundId}: ${last.slice(0, 200)}` };
+    // Rounds last 90 s, and one reaches the DA Layer about 160 s after it starts.
+    const readyAt = Math.max(Date.now() + 5_000, (latest.start_timestamp + (round - latest.voting_round_id) * 90 + 160) * 1000);
+    if (readyAt > deadline) {
+      const retryAfterSeconds = Math.ceil((readyAt - Date.now()) / 1000);
+      return {
+        status: "pending" as const,
+        roundId,
+        reason: `Round ${round} is not on the DA Layer yet.`,
+        retryAfterSeconds,
+        nextStep: `Call fdc_get_proof again in about ${retryAfterSeconds} s.`,
+      };
+    }
+    await sleep(readyAt - Date.now(), undefined, { signal });
+  }
 }
 
 /**

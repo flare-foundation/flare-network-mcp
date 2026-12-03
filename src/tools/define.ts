@@ -31,7 +31,8 @@ function cachedJsonSchema<S extends z.ZodType>(schema: S): S {
 /**
  * Defines a tool. The result goes out twice, as the MCP spec recommends: as compact JSON text, and as
  * `structuredContent` parsed through `outputSchema` (which drops fields the schema does not list). Bigints become
- * decimal strings. A thrown error becomes a tool error.
+ * decimal strings. A thrown error becomes a tool error. `fn` also gets the request's abort signal, which fires when the
+ * client disconnects.
  *
  * Some fields come from outside services (explorer, P-chain API, DA Layer, verifier). If one of them changes shape,
  * the result no longer matches `outputSchema`, and the SDK would reject it. Instead the data is still returned as
@@ -42,11 +43,11 @@ export function defineTool<I extends z.ZodType, O extends z.ZodObject>(
   tools: ToolList,
   name: string,
   config: { title: string; description: string; inputSchema: I; outputSchema: O; annotations: ToolAnnotations },
-  fn: (args: z.output<I>) => Promise<Wire<z.input<O>>>,
+  fn: (args: z.output<I>, signal?: AbortSignal) => Promise<Wire<z.input<O>>>,
 ) {
-  const run = instrument(name, async (args: z.output<I>): Promise<CallToolResult> => {
+  const run = instrument(name, async (args: z.output<I>, ctx): Promise<CallToolResult> => {
     // The text is the full result, so test:e2e can spot a returned field the schema leaves out.
-    const text = toJson(await fn(args), 0);
+    const text = toJson(await fn(args, ctx.mcpReq?.signal), 0);
     const parsed = config.outputSchema.safeParse(JSON.parse(text));
     if (parsed.success) return { content: [{ type: "text", text }], structuredContent: parsed.data };
 
