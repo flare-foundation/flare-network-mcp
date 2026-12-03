@@ -107,7 +107,7 @@ function logRequest(req: IncomingMessage, res: ServerResponse, path: string, sta
  *
  * Safety defaults:
  * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
- * - Read-only on every transport, including Nook. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
+ * - Read-only on every transport. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
  */
 export async function startHttpServer() {
   const host = env("HOST") ?? "127.0.0.1";
