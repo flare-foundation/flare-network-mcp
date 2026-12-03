@@ -1,12 +1,12 @@
 import { ResourceTemplate } from "@modelcontextprotocol/server";
 import type { McpServer, ReadResourceResult } from "@modelcontextprotocol/server";
-import { FLARE_CONTRACT_REGISTRY, NETWORKS, type NetworkName } from "./config.js";
-import { ATTESTATION_TYPES, describeAttestationType, type AttestationType } from "./fdc.js";
-import { toJson } from "./format.js";
-import { listFeeds } from "./ftso.js";
-import { listProposals } from "./governance.js";
-import { getAllContracts } from "./registry.js";
-import { networkInfo } from "./tools/registry.js";
+import { FLARE_CONTRACT_REGISTRY, NETWORKS, type NetworkName } from "../core/config.js";
+import { ATTESTATION_TYPES, describeAttestationType, type AttestationType } from "../protocols/fdc.js";
+import { toJson } from "../core/format.js";
+import { listFeeds } from "../protocols/ftso.js";
+import { listProposals } from "../protocols/governance.js";
+import { getAllContracts } from "../core/registry.js";
+import { networkInfo } from "../tools/registry.js";
 
 const json = (uri: URL, data: unknown): ReadResourceResult => ({
   contents: [{ uri: uri.href, mimeType: "application/json", text: toJson(data) }],

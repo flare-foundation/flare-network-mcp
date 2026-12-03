@@ -14,7 +14,7 @@ include:
 # Live read-only end-to-end checks. The included component supplies the lint job.
 e2e:
   stage: test
-  image: node:22
+  image: node:24
   timeout: 10m
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -34,6 +34,7 @@ e2e:
     - pnpm install --frozen-lockfile
     - pnpm run typecheck
     - pnpm run build
+    - pnpm run test:unit
     - pnpm run test:e2e
   artifacts:
     when: always

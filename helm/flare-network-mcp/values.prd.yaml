@@ -2,3 +2,10 @@ image:
   repository: europe-west1-docker.pkg.dev/flare-network-production/containers/flare-network-mcp
 
 replicas: 2
+
+resources:
+  limits:
+    memory: 384Mi
+  requests:
+    cpu: 50m
+    memory: 256Mi

@@ -1,25 +1,26 @@
 import { McpServer } from "@modelcontextprotocol/server";
-import { DEFAULT_NETWORK } from "./config.js";
-import { instrumentTools } from "./metrics.js";
+import { DEFAULT_NETWORK } from "../core/config.js";
 import { PROMPT_NAMES, registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { skillCatalog } from "./skills.js";
-import { enableToolAliases } from "./tools/aliases.js";
-import { registerChainTools } from "./tools/chain.js";
-import { registerContractTools } from "./tools/contract.js";
-import { registerDelegationTools } from "./tools/delegation.js";
-import { registerDocsTools } from "./tools/docs.js";
-import { registerFAssetsReadTools } from "./tools/fassets-read.js";
-import { registerFAssetsWriteTools } from "./tools/fassets-write.js";
-import { registerFccTools } from "./tools/fcc.js";
-import { registerFdcTools } from "./tools/fdc.js";
-import { registerFtsoTools } from "./tools/ftso.js";
-import { registerGovernanceTools } from "./tools/governance.js";
-import { registerPChainTools } from "./tools/pchain.js";
-import { registerRegistryTools } from "./tools/registry.js";
-import { registerRngTools } from "./tools/rng.js";
-import { registerSmartAccountTools } from "./tools/smart-accounts.js";
-import { registerWNatTools } from "./tools/wnat.js";
+import { registerChainTools } from "../tools/chain.js";
+import { registerContractTools } from "../tools/contract.js";
+import { registerDelegationTools } from "../tools/delegation.js";
+import { registerDocsTools } from "../tools/docs.js";
+import { registerFAssetsReadTools } from "../tools/fassets-read.js";
+import { registerFAssetsWriteTools } from "../tools/fassets-write.js";
+import { registerFccTools } from "../tools/fcc.js";
+import { registerFdcTools } from "../tools/fdc.js";
+import { registerFtsoTools } from "../tools/ftso.js";
+import { registerGovernanceTools } from "../tools/governance.js";
+import { registerPChainTools } from "../tools/pchain.js";
+import { registerRegistryTools } from "../tools/registry.js";
+import { registerRngTools } from "../tools/rng.js";
+import { registerSmartAccountTools } from "../tools/smart-accounts.js";
+import { registerWNatTools } from "../tools/wnat.js";
+
+/** The lists and server/discover change only on redeploy. resources/read keeps the default (private, 0): it is live data. */
+const STATIC = { cacheScope: "public", ttlMs: 60 * 60 * 1000 } as const;
 
 const skillNames = skillCatalog?.entries.map((skill) => skill.frontmatter.name) ?? [];
 
@@ -28,6 +29,13 @@ export function createServer(): McpServer {
   const server = new McpServer(
     { name: "flare-mcp", title: "Flare Network", version: "0.1.0" },
     {
+      cacheHints: {
+        "tools/list": STATIC,
+        "prompts/list": STATIC,
+        "resources/list": STATIC,
+        "resources/templates/list": STATIC,
+        "server/discover": STATIC,
+      },
       instructions: [
         "Tools for the Flare network. Contract addresses are always resolved at runtime from the FlareContractRegistry; never hardcode them.",
         "This server is read-only and never signs or sends. fassets_prepare_minting_payment, sa_encode_instruction and sa_build_*_instruction return an XRPL payment; the other *_build_* tools return an unsigned EVM transaction and a simulation. The user signs either in their own wallet. Never add a destination tag to these XRPL payments unless the tool returned it.",
@@ -51,10 +59,6 @@ export function createServer(): McpServer {
       ].join("\n"),
     },
   );
-
-  // Before any tool registration: counts and times each tool, and wraps the tools/call handler McpServer installs on the first one.
-  instrumentTools(server);
-  enableToolAliases(server);
 
   registerRegistryTools(server);
   registerChainTools(server);

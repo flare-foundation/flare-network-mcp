@@ -1,9 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { formatEther } from "viem";
 import { z } from "zod";
-import { iFastUpdateIncentiveManagerAbi, iFastUpdaterAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig } from "../config.js";
+import { iFastUpdateIncentiveManagerAbi, iFastUpdaterAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig } from "../core/config.js";
 import {
   assertFeedsSupported,
   decodeFeedId,
@@ -16,11 +16,21 @@ import {
   resolveFeedId,
   verifyAnchorFeed,
   type FeedCategory,
-} from "../ftso.js";
-import { handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { writeContract } from "../tx.js";
-import { fromParam, networkParam, readAnnotations, txAnnotations, uintParam, unsignedTxSentence } from "./common.js";
+} from "../protocols/ftso.js";
+import { getContractAddress } from "../core/registry.js";
+import { writeContract } from "../core/tx.js";
+import {
+  amountOut,
+  fromParam,
+  networkOut,
+  networkParam,
+  preparedTxOut,
+  readAnnotations,
+  txAnnotations,
+  uintParam,
+  unsignedTxSentence,
+} from "./common.js";
+import { defineTool } from "./define.js";
 
 const categoryParam = z
   .enum(Object.keys(FEED_CATEGORIES) as [FeedCategory, ...FeedCategory[]])
@@ -44,8 +54,29 @@ const timestampInfo = (timestamp: bigint) => ({
   ageSeconds: Math.max(0, Math.round(Date.now() / 1000) - Number(timestamp)),
 });
 
+const feedIdOut = z.object({
+  feedId: z.string().describe("bytes21 feed id"),
+  name: z.string().describe('Feed name, e.g. "FLR/USD"'),
+  category: z.string().describe("crypto, forex, commodity, stock or custom"),
+});
+
+const timestampOut = {
+  timestamp: z.string().describe("Unix seconds"),
+  time: z.string().describe("ISO 8601"),
+  ageSeconds: z.number(),
+};
+
+const anchorBodyOut = z.object({
+  votingRoundId: z.number(),
+  id: z.string(),
+  value: z.number(),
+  turnoutBIPS: z.number(),
+  decimals: z.number(),
+});
+
 export function registerFtsoTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_list_feeds",
     {
       title: "FTSO: list feeds",
@@ -57,18 +88,24 @@ export function registerFtsoTools(server: McpServer) {
         filter: z.string().optional().describe('Case-insensitive substring of the feed name, e.g. "BTC" or "/EUR"'),
         category: z.enum(["crypto", "forex", "commodity", "stock", "custom"]).optional().describe("Only feeds in this category"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        count: z.number(),
+        feeds: z.array(feedIdOut.extend({ index: z.number().describe("FastUpdates index") })),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, filter, category }) => {
+    async ({ network, filter, category }) => {
       const cfg = getNetworkConfig(network);
       let feeds = await listFeeds(cfg.name);
       if (filter) feeds = feeds.filter((f) => f.name.toLowerCase().includes(filter.toLowerCase()));
       if (category) feeds = feeds.filter((f) => f.category === category);
       return { network: cfg.name, count: feeds.length, feeds };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_feed_id",
     {
       title: "FTSO: encode or decode feed id",
@@ -78,12 +115,14 @@ export function registerFtsoTools(server: McpServer) {
         feed: z.string().min(1).describe('Feed name ("FLR/USD", "eth") or bytes21 feed id'),
         category: categoryParam,
       }),
+      outputSchema: feedIdOut,
       annotations: { readOnlyHint: true },
     },
-    handler(async ({ feed, category }) => decodeFeedId(resolveFeedId(feed, category))),
+    async ({ feed, category }) => decodeFeedId(resolveFeedId(feed, category)),
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_lookup_feed",
     {
       title: "FTSO: look up a feed",
@@ -96,9 +135,39 @@ export function registerFtsoTools(server: McpServer) {
         feed: z.string().min(1).describe('Feed name, bare symbol or bytes21 feed id, e.g. "XRP/USD", "eth", "EUR/USD"'),
         category: categoryParam,
       }),
+      outputSchema: feedIdOut.extend({
+        network: networkOut,
+        blockLatency: z
+          .union([
+            z.object({
+              index: z.number(),
+              value: z.string(),
+              decimals: z.number(),
+              price: z.string(),
+              ...timestampOut,
+              updateFrequency: z.string(),
+            }),
+            z.object({ supported: z.boolean() }),
+          ])
+          .describe("Current block-latency value from FtsoV2"),
+        anchor: z
+          .union([
+            z.object({
+              votingRoundId: z.number(),
+              value: z.number(),
+              decimals: z.number(),
+              price: z.string(),
+              turnout: z.string(),
+              updateFrequency: z.string(),
+            }),
+            z.object({ available: z.boolean() }),
+          ])
+          .describe("Latest anchor (Scaling) value"),
+        solidity: z.string().optional().describe("Snippet that reads this feed on-chain"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, feed, category }) => {
+    async ({ network, feed, category }) => {
       const cfg = getNetworkConfig(network);
       const configured = await listFeeds(cfg.name);
       const categories = category ? [category] : (Object.keys(FEED_CATEGORIES) as FeedCategory[]);
@@ -146,10 +215,11 @@ export function registerFtsoTools(server: McpServer) {
           ? `FtsoV2Interface ftsoV2 = ContractRegistry.getFtsoV2(); uint256 fee = ftsoV2.calculateFeeByIds(ids /* bytes21[] with this id */); (uint256 value, int8 decimals, uint64 timestamp) = ftsoV2.getFeedById{value: fee}(${feedId});`
           : undefined,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_get_feeds",
     {
       title: "FTSO: get block-latency feed values",
@@ -157,9 +227,24 @@ export function registerFtsoTools(server: McpServer) {
         "Read current FTSO block-latency feed values (updated every block, ~1.8s) via FtsoV2.getFeedsById. Returns raw value, decimals, the decimal price, and the shared timestamp. " +
         "Free read: on mainnet any per-feed fee is only attached to the simulated call, never paid.",
       inputSchema: z.object({ network: networkParam, feeds: feedsParam, category: categoryParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        ftsoV2: z.string(),
+        ...timestampOut,
+        onChainFee: z.string().describe("Fee a contract would pay for this read"),
+        feeds: z.array(
+          z.object({
+            name: z.string(),
+            feedId: z.string(),
+            value: z.string().describe("Integer value; price = value / 10^decimals"),
+            decimals: z.number(),
+            price: z.string(),
+          }),
+        ),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, feeds, category }) => {
+    async ({ network, feeds, category }) => {
       const cfg = getNetworkConfig(network);
       const feedIds = feeds.map((f) => resolveFeedId(f, category));
       await assertFeedsSupported(cfg.name, feedIds);
@@ -177,10 +262,11 @@ export function registerFtsoTools(server: McpServer) {
           price: formatFeedValue(values[i], decimals[i]),
         })),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_get_cross_rate",
     {
       title: "FTSO: cross rate",
@@ -193,9 +279,16 @@ export function registerFtsoTools(server: McpServer) {
         via: z.string().optional().describe('Common quote currency of both feeds (default "USD")'),
         category: categoryParam,
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        pair: z.string(),
+        rate: z.string(),
+        ...timestampOut,
+        inputs: z.array(z.object({ name: z.string(), feedId: z.string(), price: z.string() })),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, base, quote, via = "USD", category }) => {
+    async ({ network, base, quote, via = "USD", category }) => {
       const cfg = getNetworkConfig(network);
       const names = [base, quote].map((s) => `${s.trim().toUpperCase()}/${via.toUpperCase()}`);
       const feedIds = names.map((n) => encodeFeedId(n, category));
@@ -214,10 +307,11 @@ export function registerFtsoTools(server: McpServer) {
         ...timestampInfo(timestamp),
         inputs: names.map((name, i) => ({ name, feedId: feedIds[i], price: formatFeedValue(values[i], decimals[i]) })),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_get_anchor_feeds",
     {
       title: "FTSO: get anchor (Scaling) feeds",
@@ -231,9 +325,28 @@ export function registerFtsoTools(server: McpServer) {
         votingRoundId: uintParam("Voting round (default: latest finalized round)").optional(),
         verify: z.boolean().optional().describe("Verify each value on-chain with FtsoV2.verifyFeedData (default true)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        feeds: z.array(
+          z.object({
+            name: z.string(),
+            feedId: z.string(),
+            votingRoundId: z.number(),
+            value: z.number(),
+            decimals: z.number(),
+            price: z.string(),
+            turnout: z.string(),
+            verified: z.boolean().optional().describe("FtsoV2.verifyFeedData result"),
+            feedDataWithProof: z
+              .object({ body: anchorBodyOut, proof: z.array(z.string()) })
+              .describe("Pass to a contract that calls verifyFeedData"),
+          }),
+        ),
+        missing: z.array(z.string()).optional().describe("Requested feeds the DA Layer did not return"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, feeds, category, votingRoundId, verify = true }) => {
+    async ({ network, feeds, category, votingRoundId, verify = true }) => {
       const cfg = getNetworkConfig(network);
       const feedIds = feeds.map((f) => resolveFeedId(f, category));
       const anchors = await getAnchorFeeds(cfg.name, feedIds, votingRoundId);
@@ -253,10 +366,11 @@ export function registerFtsoTools(server: McpServer) {
       const returned = new Set(anchors.map((a) => a.body.id.toLowerCase()));
       const missing = feedIds.filter((id) => !returned.has(id.toLowerCase())).map((id) => decodeFeedId(id).name);
       return { network: cfg.name, feeds: results, ...(missing.length ? { missing } : {}) };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_get_volatility_incentive",
     {
       title: "FTSO: volatility incentive status",
@@ -267,9 +381,24 @@ export function registerFtsoTools(server: McpServer) {
         network: networkParam,
         historyBlocks: z.number().int().min(1).max(100).optional().describe("How many recent blocks of update counts to show (default 10)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fastUpdateIncentiveManager: z.string(),
+        fastUpdater: z.string(),
+        sampleSizeIncreasePrice: amountOut,
+        expectedSampleSize: z.number(),
+        sampleIncreaseLimit: z.number(),
+        precision: z.number(),
+        scale: z.number(),
+        range: z.number(),
+        rangeIncreaseLimit: z.number(),
+        incentiveDurationBlocks: z.string(),
+        submissionWindowBlocks: z.number(),
+        recentUpdatesPerBlock: z.array(z.string()),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, historyBlocks = 10 }) => {
+    async ({ network, historyBlocks = 10 }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const [manager, updater] = await Promise.all([
@@ -315,10 +444,11 @@ export function registerFtsoTools(server: McpServer) {
         submissionWindowBlocks: submissionWindow,
         recentUpdatesPerBlock: updates,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "ftso_build_volatility_incentive",
     {
       title: "Build FTSO volatility-incentive transaction",
@@ -326,9 +456,10 @@ export function registerFtsoTools(server: McpServer) {
         "Pay to temporarily increase the expected sample size of FTSO block-latency feeds during high volatility: FastUpdateIncentiveManager.offerIncentive({ rangeIncrease: 0, rangeLimit: 0 }) " +
         `with the current getCurrentSampleSizeIncreasePrice() as value. ${unsignedTxSentence}`,
       inputSchema: z.object({ network: networkParam, from: fromParam }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, from }) => {
+    async ({ network, from }) => {
       const cfg = getNetworkConfig(network);
       const manager = await getContractAddress(cfg.name, "FastUpdateIncentiveManager");
       const price = await getPublicClient(cfg.name).readContract({
@@ -346,6 +477,6 @@ export function registerFtsoTools(server: McpServer) {
         from,
         summary: { incentivePrice: `${formatEther(price)} ${cfg.chain.nativeCurrency.symbol}` },
       });
-    }),
+    },
   );
 }

@@ -1,8 +1,8 @@
 import { concatHex, parseUnits, zeroAddress, type Address, type Hex } from "viem";
-import { iAssetManagerAbi, iFAssetAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import type { NetworkName } from "./config.js";
-import type { FAssetContext } from "./registry.js";
+import { iAssetManagerAbi, iFAssetAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import type { NetworkName } from "../core/config.js";
+import type { FAssetContext } from "../core/registry.js";
 
 export const AGENT_STATUS = ["NORMAL", "LIQUIDATION", "FULL_LIQUIDATION", "DESTROYING", "DESTROYED"] as const;
 export const COLLATERAL_RESERVATION_STATUS = ["ACTIVE", "SUCCESSFUL", "DEFAULTED", "EXPIRED"] as const;
@@ -14,8 +14,8 @@ export const DIRECT_MINTING_DELAY_STATE = ["NotDelayed", "Delayed", "Released"] 
 export const label = (names: readonly string[], i: number | bigint) => names[Number(i)] ?? `UNKNOWN(${i})`;
 
 /** 8-byte memo prefixes for minting via the Core Vault (XRP). */
-export const DIRECT_MINTING_PREFIX = "0x4642505266410018" as const;
-export const DIRECT_MINTING_EX_PREFIX = "0x4642505266410021" as const;
+const DIRECT_MINTING_PREFIX = "0x4642505266410018" as const;
+const DIRECT_MINTING_EX_PREFIX = "0x4642505266410021" as const;
 
 /**
  * Builds the XRPL MemoData for minting via the Core Vault.
@@ -144,7 +144,7 @@ export async function readMintingParams(network: NetworkName, ctx: FAssetContext
   };
 }
 
-export type MintingParams = Awaited<ReturnType<typeof readMintingParams>>;
+type MintingParams = Awaited<ReturnType<typeof readMintingParams>>;
 
 /**
  * Minting fee = max(minimumFee, received * feeBIPS / 10000); executor fee is flat; both come out of the payment.

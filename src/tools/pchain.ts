@@ -1,10 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { zeroAddress, type Address } from "viem";
 import { z } from "zod";
-import { iEntityManagerAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
-import { amount, handler } from "../format.js";
+import { iEntityManagerAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { amount } from "../core/format.js";
 import {
   getBalanceAndStake,
   getCurrentValidators,
@@ -12,10 +12,11 @@ import {
   P_CHAIN_DECIMALS,
   type PChainOwner,
   type PChainValidator,
-} from "../pchain.js";
-import { getContractAddress } from "../registry.js";
-import { getProviderNames, MULTICALL3, parseNodeId } from "../staking.js";
-import { networkParam, readAnnotations } from "./common.js";
+} from "../protocols/pchain.js";
+import { getContractAddress } from "../core/registry.js";
+import { getProviderNames, MULTICALL3, parseNodeId } from "../protocols/staking.js";
+import { amountOut, networkOut, networkParam, readAnnotations } from "./common.js";
+import { defineTool } from "./define.js";
 
 const nodeIdParam = z
   .string()
@@ -86,8 +87,31 @@ function summarize(v: PChainValidator, symbol: string, provider?: { voter: Addre
   };
 }
 
+const ownerOut = z
+  .union([z.string(), z.object({ locktime: z.string(), threshold: z.string(), addresses: z.array(z.string()) })])
+  .optional()
+  .describe("Reward owner: one P-chain address, or the full owner when it is a multisig or time-locked");
+
+const validatorSummaryOut = z.object({
+  nodeId: z.string(),
+  provider: z
+    .object({ voter: z.string(), name: z.string().nullable() })
+    .nullable()
+    .describe("FTSO data provider that registered the node, from EntityManager"),
+  ownStake: amountOut,
+  delegated: amountOut,
+  totalStake: amountOut,
+  delegatorCount: z.number(),
+  delegationFee: z.string().describe('Percentage, e.g. "10%"'),
+  uptime: z.string().describe('Percentage, e.g. "99.8%"'),
+  connected: z.boolean(),
+  startTime: z.string(),
+  endTime: z.string(),
+});
+
 export function registerPChainTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "pchain_get_validators",
     {
       title: "P-chain: list validators",
@@ -106,9 +130,22 @@ export function registerPChainTools(server: McpServer) {
           .describe("stake (total, default), delegated, uptime, fee (lowest first), endTime (soonest first), delegators"),
         limit: z.number().int().min(1).max(500).optional().describe("Max validators returned (default 25)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        pChainHeight: z.number(),
+        validatorCount: z.number(),
+        connectedCount: z.number(),
+        totalStake: amountOut,
+        totalDelegated: amountOut,
+        minValidatorStake: amountOut.nullable(),
+        minDelegatorStake: amountOut.nullable(),
+        matched: z.number().describe("Validators that passed the filters, before limit"),
+        validators: z.array(validatorSummaryOut),
+        notFound: z.array(z.string()).optional().describe("Requested node ids that are not current validators"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, nodeIds, provider, connectedOnly, sortBy = "stake", limit = 25 }) => {
+    async ({ network, nodeIds, provider, connectedOnly, sortBy = "stake", limit = 25 }) => {
       const cfg = getNetworkConfig(network);
       const symbol = cfg.chain.nativeCurrency.symbol;
       const [all, params] = await Promise.all([getCurrentValidators(cfg.name), getStakingParameters(cfg.name)]);
@@ -145,10 +182,11 @@ export function registerPChainTools(server: McpServer) {
         validators: validators.slice(0, limit).map((v) => summarize(v, symbol, providers.get(v.nodeID))),
         ...(wanted ? { notFound: [...wanted].filter((id) => !all.some((v) => v.nodeID === id)) } : {}),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "pchain_get_validator",
     {
       title: "P-chain: validator details",
@@ -160,9 +198,22 @@ export function registerPChainTools(server: McpServer) {
         nodeId: nodeIdParam.describe('Node id, e.g. "NodeID-4h6PNpK5oo9pjmE8zKSbm31S2LStg4tyF"'),
         delegatorLimit: z.number().int().min(0).max(1000).optional().describe("Max delegators listed (default 50; 0 to omit)"),
       }),
+      outputSchema: validatorSummaryOut.extend({
+        network: networkOut,
+        txId: z.string(),
+        validationRewardOwner: ownerOut,
+        delegationRewardOwner: ownerOut,
+        potentialReward: amountOut.optional(),
+        accruedDelegateeReward: amountOut.optional(),
+        blsPublicKey: z.string().optional(),
+        delegators: z
+          .array(z.object({ txId: z.string(), stake: amountOut, rewardOwner: ownerOut, startTime: z.string(), endTime: z.string() }))
+          .describe("Largest first"),
+        delegatorsOmitted: z.number().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, nodeId, delegatorLimit = 50 }) => {
+    async ({ network, nodeId, delegatorLimit = 50 }) => {
       const cfg = getNetworkConfig(network);
       const symbol = cfg.chain.nativeCurrency.symbol;
       parseNodeId(nodeId);
@@ -189,10 +240,11 @@ export function registerPChainTools(server: McpServer) {
         })),
         ...(delegators.length > delegatorLimit ? { delegatorsOmitted: delegators.length - delegatorLimit } : {}),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "pchain_get_balance",
     {
       title: "P-chain: balance and stake",
@@ -207,9 +259,18 @@ export function registerPChainTools(server: McpServer) {
           .max(20)
           .describe('P-chain addresses, e.g. ["P-flare1…"]. Totals are summed across them.'),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        addresses: z.array(z.string()),
+        balance: amountOut,
+        unlocked: amountOut,
+        lockedStakeable: amountOut,
+        lockedNotStakeable: amountOut,
+        staked: amountOut,
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, addresses }) => {
+    async ({ network, addresses }) => {
       const cfg = getNetworkConfig(network);
       const symbol = cfg.chain.nativeCurrency.symbol;
       const b = await getBalanceAndStake(cfg.name, addresses);
@@ -223,6 +284,6 @@ export function registerPChainTools(server: McpServer) {
         lockedNotStakeable: fmt(b.lockedNotStakeable),
         staked: fmt(b.staked),
       };
-    }),
+    },
   );
 }

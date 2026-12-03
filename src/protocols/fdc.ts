@@ -1,8 +1,8 @@
 import { decodeAbiParameters, toHex, type AbiParameter, type Hex } from "viem";
-import { iFdcVerificationAbi, iRelayAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "./config.js";
-import { getContractAddress } from "./registry.js";
+import { iFdcVerificationAbi, iRelayAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { DA_LAYER_API_KEY, getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
 
 export const ATTESTATION_TYPES = [
   "XRPPayment",
@@ -29,7 +29,7 @@ export function defaultSourceChain(network: NetworkName, attestationType: Attest
 }
 
 /** UTF-8 string right-padded to 32 bytes, as FDC encodes attestation types and source ids. */
-export const toBytes32 = (s: string) => toHex(s, { size: 32 });
+const toBytes32 = (s: string) => toHex(s, { size: 32 });
 
 function sourceInfo(network: NetworkName, chain: SourceChain) {
   const cfg = getNetworkConfig(network);
@@ -70,7 +70,7 @@ export async function prepareRequest(
 }
 
 /** Voting round in which a request submitted at `timestamp` is processed. */
-export async function roundIdForTimestamp(network: NetworkName, timestamp: bigint) {
+async function roundIdForTimestamp(network: NetworkName, timestamp: bigint) {
   const relay = await getContractAddress(network, "Relay");
   return getPublicClient(network).readContract({ address: relay, abi: iRelayAbi, functionName: "getVotingRoundId", args: [timestamp] });
 }
@@ -82,7 +82,7 @@ export async function roundIdForTx(network: NetworkName, hash: Hex) {
   return roundIdForTimestamp(network, block.timestamp);
 }
 
-export async function isRoundFinalized(network: NetworkName, roundId: bigint) {
+async function isRoundFinalized(network: NetworkName, roundId: bigint) {
   const client = getPublicClient(network);
   const verification = await getContractAddress(network, "FdcVerification");
   const [protocolId, relay] = await Promise.all([
@@ -110,7 +110,7 @@ interface AttestationTypeInfo {
 
 const UTXO_AND_XRPL = ["xrp", "btc", "doge"] as const;
 
-export const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo> = {
+const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo> = {
   XRPPayment: {
     summary:
       "A confirmed XRP Ledger payment, with its amount, memo, destination tag and an optional proof owner restricting who may use the proof.",
@@ -327,7 +327,7 @@ export function coerceToAbi(value: unknown, param: AbiParameter): unknown {
   return value;
 }
 
-export function coerceProof(proof: unknown, attestationType: AttestationType) {
+function coerceProof(proof: unknown, attestationType: AttestationType) {
   return coerceToAbi(proof, proofAbiParam(attestationType));
 }
 

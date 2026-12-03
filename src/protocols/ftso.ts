@@ -1,8 +1,8 @@
 import { hexToString, isHex, pad, toHex, type Address, type Hex } from "viem";
-import { ftsoV2InterfaceAbi, iFastUpdatesConfigurationAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, type NetworkName } from "./config.js";
-import { getContractAddress } from "./registry.js";
+import { ftsoV2InterfaceAbi, iFastUpdatesConfigurationAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { DA_LAYER_API_KEY, getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
 
 /** First byte of a feed id. Custom feeds (0x21) are deployed contracts and must be given by id. */
 export const FEED_CATEGORIES = { crypto: 1, forex: 2, commodity: 3, stock: 4 } as const;
@@ -93,7 +93,7 @@ export async function readFeeds(network: NetworkName, feedIds: Hex[]) {
   return { ftsoV2: ftso, fee, timestamp, values, decimals };
 }
 
-export interface AnchorFeed {
+interface AnchorFeed {
   body: { votingRoundId: number; id: Hex; value: number; turnoutBIPS: number; decimals: number };
   proof: Hex[];
 }

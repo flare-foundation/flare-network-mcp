@@ -1,6 +1,6 @@
 import type { McpServer, GetPromptResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DEFAULT_NETWORK } from "./config.js";
+import { DEFAULT_NETWORK } from "../core/config.js";
 import { workflows } from "./skills.js";
 
 const networkArg = z.string().optional().describe(`flare (mainnet), coston2, songbird or coston. Default ${DEFAULT_NETWORK}.`);

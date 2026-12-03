@@ -1,11 +1,28 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { handler } from "../format.js";
-import { getProposal, listProposals, PROPOSAL_SERIES } from "../governance.js";
+import { getProposal, listProposals, PROPOSAL_SERIES } from "../protocols/governance.js";
 import { readAnnotations } from "./common.js";
+import { defineTool } from "./define.js";
+
+const proposalSummaryOut = z.object({
+  id: z.string().describe('Proposal id, e.g. "FIP.16"'),
+  series: z.enum(PROPOSAL_SERIES),
+  number: z.number(),
+  title: z.string(),
+  type: z.string().optional(),
+  author: z.string().optional(),
+  created: z.string().optional(),
+  status: z.string().optional().describe("Document status"),
+  outcome: z.string().optional().describe("Voting outcome"),
+  outcomeDate: z.string().optional(),
+  votingLink: z.string().optional(),
+  url: z.string().describe("proposals.flare.network page"),
+  source: z.string().describe("Markdown source on GitHub"),
+});
 
 export function registerGovernanceTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "governance_list_proposals",
     {
       title: "Governance: list proposals",
@@ -17,9 +34,10 @@ export function registerGovernanceTools(server: McpServer) {
         outcome: z.string().optional().describe('Voting outcome, e.g. "Accepted" or "Rejected" (case-insensitive)'),
         query: z.string().optional().describe('Case-insensitive substring of the title or id, e.g. "inflation" or "FAssets"'),
       }),
+      outputSchema: z.object({ count: z.number(), proposals: z.array(proposalSummaryOut).describe("Newest first") }),
       annotations: readAnnotations,
     },
-    handler(async ({ series, outcome, query }) => {
+    async ({ series, outcome, query }) => {
       let proposals = await listProposals(series);
       if (outcome) proposals = proposals.filter((p) => p.outcome?.toLowerCase() === outcome.toLowerCase());
       if (query) {
@@ -27,10 +45,11 @@ export function registerGovernanceTools(server: McpServer) {
         proposals = proposals.filter((p) => p.title.toLowerCase().includes(q) || p.id.toLowerCase().includes(q));
       }
       return { count: proposals.length, proposals: proposals.reverse() };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "governance_get_proposal",
     {
       title: "Governance: get proposal",
@@ -41,11 +60,17 @@ export function registerGovernanceTools(server: McpServer) {
         id: z.string().min(3).describe('Proposal id, e.g. "FIP.16" (also accepts "fip16" or "FIP_16")'),
         includeText: z.boolean().optional().describe("Include the full Markdown text (default false: summary and section headings only)"),
       }),
+      outputSchema: proposalSummaryOut.extend({
+        fields: z.record(z.string(), z.string()).describe("Metadata table"),
+        briefDescription: z.string().optional(),
+        sections: z.array(z.string()).describe("Section headings"),
+        markdown: z.string().optional().describe("Full text, when includeText is true"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ id, includeText = false }) => {
+    async ({ id, includeText = false }) => {
       const { markdown, ...proposal } = await getProposal(id);
       return includeText ? { ...proposal, markdown } : proposal;
-    }),
+    },
   );
 }

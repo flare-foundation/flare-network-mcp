@@ -19,8 +19,8 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { encodeAbiParameters, hexToString } from "viem";
-import { FLARE_CONTRACT_REGISTRY } from "../dist/config.js";
-import { ATTESTATION_TYPES, proofAbiParam } from "../dist/fdc.js";
+import { FLARE_CONTRACT_REGISTRY } from "../dist/core/config.js";
+import { ATTESTATION_TYPES, proofAbiParam } from "../dist/protocols/fdc.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const fixtures = JSON.parse(readFileSync(new URL("./e2e-fixtures.json", import.meta.url), "utf8"));
@@ -29,6 +29,7 @@ const ACCOUNT = FLARE_CONTRACT_REGISTRY;
 const XRPL_ADDRESS = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh";
 const ZERO_TX = `0x${"00".repeat(32)}`;
 const CALL_TIMEOUT_MS = 180_000;
+const MODERN_VERSION = "2026-07-28";
 /** chain_get_logs scans at most 3000 blocks per call. Discovery walks back this many windows before using a fixture. */
 const LOG_WINDOW_BLOCKS = 3000;
 const LOG_WINDOWS = 4;
@@ -99,6 +100,18 @@ const proofFor = (attestationType) => blank(proofAbiParam(attestationType));
 const big = (v) => BigInt(v ?? 0);
 const pAddress = (owner) => (typeof owner === "string" ? [owner] : (owner?.addresses ?? [])).find((a) => String(a).startsWith("P-"));
 
+/** Paths present in the text result but not in structuredContent: fields the tool's outputSchema does not list. */
+function schemaGaps(text, structured, path = "") {
+  if (Array.isArray(text)) return text.flatMap((v, i) => schemaGaps(v, structured?.[i], `${path}[${i}]`));
+  if (text === null || typeof text !== "object") return [];
+  return Object.entries(text).flatMap(([key, v]) => {
+    const at = path ? `${path}.${key}` : key;
+    return structured !== null && typeof structured === "object" && Object.hasOwn(structured, key)
+      ? schemaGaps(v, structured[key], at)
+      : [at];
+  });
+}
+
 /** One tools/call. Returns { ok: true, value } or { ok: false, text } and does not throw on a tool error. */
 async function call(name, args = {}) {
   assert.ok(!Object.hasOwn(args, "execute"), `${name} must not set execute`);
@@ -110,11 +123,20 @@ async function call(name, args = {}) {
       const text = (result.content ?? []).map((part) => part.text ?? "").join("\n");
       if (result.isError) outcome = { ok: false, text: text || "tool error" };
       else {
+        let value;
         try {
-          outcome = { ok: true, value: JSON.parse(text) };
+          value = JSON.parse(text);
         } catch {
-          outcome = { ok: true, value: text };
+          value = text;
         }
+        // Every tool declares an outputSchema, so a success carries structuredContent that matches the text exactly.
+        const gaps = result.structuredContent === undefined ? ["(no structuredContent)"] : schemaGaps(value, result.structuredContent);
+        outcome = gaps.length
+          ? {
+              ok: false,
+              text: `outputSchema is missing ${gaps.slice(0, 5).join(", ")}${gaps.length > 5 ? ` and ${gaps.length - 5} more` : ""}`,
+            }
+          : { ok: true, value };
       }
     } catch (error) {
       outcome = { ok: false, text: error instanceof Error ? error.message : String(error) };
@@ -258,7 +280,7 @@ const steps = [
   {
     tool: "network_get_info",
     expect: {
-      "": (r) => [r].flat().some((n) => n.network === "flare" && n.chainId === 14 && n.nativeCurrency === "FLR" && n.testnet === false),
+      networks: (r) => r?.some((n) => n.network === "flare" && n.chainId === 14 && n.nativeCurrency === "FLR" && n.testnet === false),
     },
   },
   {
@@ -320,7 +342,7 @@ const steps = [
   { tool: "fassets_get_core_vault_info", expect: { coreVaultUnderlyingAddress: from("mintDestination") } },
   { tool: "fassets_get_balance", args: { address: ACCOUNT } },
   { tool: "fassets_get_redemption_request", run: redemptionRequest },
-  { tool: "fdc_lookup_attestation_type" },
+  { tool: "fdc_lookup_attestation_type", expect: { attestationTypes: (r) => r?.some((t) => t.attestationType === "Web2Json") } },
   { tool: "fdc_get_round_status" },
   {
     tool: "fdc_prepare_request",
@@ -507,6 +529,7 @@ describe("catalog", () => {
       assert.equal(entry.annotations?.readOnlyHint, true, `${entry.name} is not read-only`);
       assert.equal(entry.inputSchema?.type, "object", `${entry.name} inputSchema is not an object schema`);
       assert.equal(entry.inputSchema?.properties?.execute, undefined, `${entry.name} exposes execute`);
+      assert.equal(entry.outputSchema?.type, "object", `${entry.name} has no object outputSchema`);
     }
     const names = tools.map((entry) => entry.name);
     const planned = steps.map((step) => step.tool);
@@ -573,32 +596,62 @@ describe("rejected calls", () => {
   }
 });
 
+/** Starts `dist/index.js` in HTTP mode on a free port and waits for GET /health. */
+async function startHttpServer() {
+  const port = await new Promise((resolve) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const { port } = probe.address();
+      probe.close(() => resolve(port));
+    });
+  });
+  const env = {
+    ...process.env,
+    MCP_TRANSPORT: "http",
+    HOST: "127.0.0.1",
+    PORT: String(port),
+    NETWORK: "flare",
+    MCP_ALLOWED_HOSTS: "127.0.0.1",
+    MCP_ALLOWED_ORIGINS: "127.0.0.1",
+  };
+  const child = spawn(process.execPath, ["dist/index.js"], { cwd: root, env, stdio: "ignore" });
+  let health;
+  try {
+    for (let attempt = 0; attempt < 75 && !health; attempt++) {
+      assert.equal(child.exitCode, null, "HTTP server exited before /health answered");
+      health = await fetch(`http://127.0.0.1:${port}/health`).catch(() => sleep(200));
+    }
+    assert.equal(health?.status, 200, "GET /health did not return 200");
+  } catch (error) {
+    // The caller's finally never runs if startup fails, so stop the server here or it keeps the test run alive.
+    child.kill("SIGKILL");
+    throw error;
+  }
+  return { port, child, health };
+}
+
+/** A fetch for the client transport that records each request's JSON-RPC method and MCP headers in `log`. */
+function recordingFetch(log) {
+  return async (input, init = {}) => {
+    const headers = new Headers(init.headers);
+    const method = typeof init.body === "string" ? JSON.parse(init.body).method : undefined;
+    const response = await fetch(input, init);
+    log.push({
+      httpMethod: init.method ?? "GET",
+      method,
+      mcpMethod: headers.get("mcp-method"),
+      mcpName: headers.get("mcp-name"),
+      version: headers.get("mcp-protocol-version"),
+      status: response.status,
+    });
+    return response;
+  };
+}
+
 describe("http", () => {
   it("GET /health is 200, tools/list works over Streamable HTTP, and a foreign Origin is refused", async () => {
-    const port = await new Promise((resolve) => {
-      const probe = createServer().listen(0, "127.0.0.1", () => {
-        const { port } = probe.address();
-        probe.close(() => resolve(port));
-      });
-    });
-    const env = {
-      ...process.env,
-      MCP_TRANSPORT: "http",
-      HOST: "127.0.0.1",
-      PORT: String(port),
-      NETWORK: "flare",
-      MCP_ALLOWED_HOSTS: "127.0.0.1",
-      MCP_ALLOWED_ORIGINS: "127.0.0.1",
-    };
-    const child = spawn(process.execPath, ["dist/index.js"], { cwd: root, env, stdio: "ignore" });
+    const { port, child, health } = await startHttpServer();
     const remote = new Client({ name: "flare-mcp-e2e-http", version: "1.0.0" });
     try {
-      let health;
-      for (let attempt = 0; attempt < 75 && !health; attempt++) {
-        assert.equal(child.exitCode, null, "HTTP server exited before /health answered");
-        health = await fetch(`http://127.0.0.1:${port}/health`).catch(() => sleep(200));
-      }
-      assert.equal(health?.status, 200, "GET /health did not return 200");
       const body = await health.json();
       assert.equal(body.status, "ok");
       assert.equal(body.readOnly, true);
@@ -631,6 +684,74 @@ describe("http", () => {
     } finally {
       await remote.close().catch(() => {});
       child.kill("SIGKILL");
+    }
+  });
+
+  it("a 2026 client (versionNegotiation auto) gets the 2026 protocol over HTTP", async () => {
+    const { port, child } = await startHttpServer();
+    const log = [];
+    const modern = new Client({ name: "flare-mcp-e2e-2026", version: "1.0.0" }, { versionNegotiation: { mode: "auto" } });
+    try {
+      await modern.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`), { fetch: recordingFetch(log) }));
+      const [probe] = log;
+      assert.equal(probe?.method, "server/discover", "the client did not probe with server/discover");
+      assert.equal(probe.mcpMethod, "server/discover", "the probe carries no Mcp-Method header");
+      assert.equal(probe.version, MODERN_VERSION);
+      assert.equal(modern.getProtocolEra(), "modern");
+
+      const list = await modern.listTools();
+      assert.ok(
+        list.tools.some((t) => t.name === "ftso_feed_id"),
+        "tools/list is missing ftso_feed_id",
+      );
+      for (const [name, result] of [
+        ["server/discover", modern.getDiscoverResult()],
+        ["tools/list", list],
+      ]) {
+        assert.equal(result?.cacheScope, "public", `${name} cacheScope`);
+        assert.ok(result?.ttlMs > 0, `${name} ttlMs is ${result?.ttlMs}`);
+      }
+      const read = await modern.readResource({ uri: "networks://index" });
+      assert.deepEqual([read.cacheScope, read.ttlMs], ["private", 0], "resources/read is live data and must not be cached");
+      const feed = await modern.callTool({ name: "ftso_feed_id", arguments: { feed: "btc" } });
+      assert.equal(feed.isError, undefined);
+      assert.equal(feed.structuredContent?.name, "BTC/USD");
+
+      const posts = log.slice(1).filter((r) => r.httpMethod === "POST");
+      assert.equal(modern.getNegotiatedProtocolVersion(), MODERN_VERSION);
+      assert.ok(modern.getDiscoverResult()?.supportedVersions?.includes(MODERN_VERSION), "server/discover does not offer 2026-07-28");
+      assert.ok(!posts.some((r) => r.method === "initialize"), "a 2026 connection sent initialize");
+      for (const r of posts) {
+        assert.equal(r.mcpMethod, r.method, `${r.method} was sent with Mcp-Method ${r.mcpMethod}`);
+        assert.equal(r.version, MODERN_VERSION, `${r.method} was sent with MCP-Protocol-Version ${r.version}`);
+        assert.ok(r.status < 300, `${r.method} returned ${r.status}`);
+      }
+      assert.equal(posts.find((r) => r.method === "tools/call")?.mcpName, "ftso_feed_id", "tools/call carries no Mcp-Name header");
+    } finally {
+      await modern.close().catch(() => {});
+      child.kill("SIGKILL");
+    }
+  });
+});
+
+describe("stdio", () => {
+  it("a 2026 client (versionNegotiation auto) gets the 2026 protocol over stdio", async () => {
+    const modern = new Client(
+      { name: "flare-mcp-e2e-2026-stdio", version: "1.0.0" },
+      { versionNegotiation: { mode: "auto", probe: { timeoutMs: 10_000 } } },
+    );
+    const env = { ...process.env, NETWORK: "flare" };
+    try {
+      await modern.connect(
+        new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], cwd: root, env, stderr: "ignore" }),
+      );
+      assert.equal(modern.getProtocolEra(), "modern");
+      assert.equal(modern.getNegotiatedProtocolVersion(), MODERN_VERSION);
+      assert.ok(modern.getDiscoverResult()?.supportedVersions?.includes(MODERN_VERSION), "server/discover does not offer 2026-07-28");
+      const feed = await modern.callTool({ name: "ftso_feed_id", arguments: { feed: "btc" } });
+      assert.equal(feed.structuredContent?.name, "BTC/USD");
+    } finally {
+      await modern.close().catch(() => {});
     }
   });
 });

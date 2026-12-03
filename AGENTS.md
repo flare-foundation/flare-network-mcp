@@ -11,7 +11,7 @@ The README is the user-facing manual. This file is how to change the server with
 Two transports share one server:
 
 - **stdio** (`src/index.ts` by default) for local clients.
-- **Streamable HTTP** (`--http` or `MCP_TRANSPORT=http`, `src/http.ts`) for remote clients. Stateless: a new server per request.
+- **Streamable HTTP** (`--http` or `MCP_TRANSPORT=http`, `src/server/http.ts`) for remote clients. `createMcpHandler` serves the 2026-07-28 protocol and 2025-era clients, with a new server per request.
 
 Both transports are read-only. Transaction builders return an unsigned transaction for the caller to sign.
 
@@ -19,8 +19,8 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 
 ## Tech stack
 
-- TypeScript, ESM, `"type": "module"`, Node.js 20 or newer (the Docker image uses Node 22)
-- `@modelcontextprotocol/server`, `@modelcontextprotocol/client`, and `@modelcontextprotocol/node` (SDK v2). HTTP stays on the 2025-era stateless transport.
+- TypeScript, ESM, `"type": "module"`, Node.js 20 or newer (the Docker image and CI use Node 24)
+- `@modelcontextprotocol/server`, `@modelcontextprotocol/client`, and `@modelcontextprotocol/node` (SDK v2). HTTP uses `createMcpHandler` with `legacy: "stateless"`, and stdio uses `serveStdio`. Both serve 2026-07-28 and 2025-era clients.
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas
 - ABIs from `@flarenetwork/flare-wagmi-periphery-package`
@@ -33,13 +33,16 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 pnpm install
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsc → dist/
+pnpm run test:unit     # defineTool and metrics against dist/, no network. Merge requests run this
 pnpm run test:e2e      # live read-only checks against dist/. Merge requests run this
 pnpm run dev           # stdio from source (tsx)
 pnpm run dev:http      # HTTP from source
 pnpm run inspect       # MCP Inspector against source
+pnpm run lint:check    # oxlint
+pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-There are no unit tests and no eslint or prettier script yet. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs)) covers `defineTool` and metrics; build first. CI does not run `lint:check` or `format:check` yet (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml` limits the lint job to typecheck). `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -47,41 +50,52 @@ Clients that launch `dist/index.js` need `pnpm run build` before they see new to
 
 ```text
 src/
-  index.ts            # stdio or HTTP entry
-  server.ts           # createServer(): instructions, tool registration order
-  http.ts             # Streamable HTTP, health
-  config.ts           # networks, registry address, env
-  clients.ts          # viem public client. No signer yet
+  index.ts            # entry: stdio, or HTTP with --http / MCP_TRANSPORT=http
+  telemetry.ts        # OpenTelemetry, preloaded with --import
+  server/             # what clients connect to
+    server.ts         # createServer(): instructions, tool registration order
+    http.ts           # Streamable HTTP, health
+    home.ts           # reads public/ for the HTTP server
+    prompts.ts        # guided workflows
+    resources.ts      # MCP resources
+    skills.ts         # loads ../../skills
+  core/               # shared by everything
+    config.ts         # networks, registry address, env
+    clients.ts        # viem public client (read-only, no signer)
+    registry.ts       # contract addresses from the FlareContractRegistry
+    abis.ts errors.ts # ABIs and FAssets custom errors
+    tx.ts             # unsigned transaction + eth_call simulation
+    format.ts         # JSON with bigints, error text, amounts
+    metrics.ts        # request and tool metrics
+  protocols/          # protocol logic used by the tools (fassets, fdc, ftso, fcc, smart-accounts, …)
   tools/              # MCP tool registration (thin)
-  tools/common.ts     # shared zod params and annotations
-  tools/aliases.ts    # old tool name → new tool name
-  *.ts                # protocol helpers used by the tools (fassets, fdc, ftso, …)
-  prompts.ts          # guided workflows
-  resources.ts        # MCP resources
+    common.ts         # shared zod params, output schemas and annotations
+    define.ts         # defineTool(): registration, structured output, metrics
+public/               # static public page (index.html) and favicon.svg, served over HTTP
 skills/               # Skills over MCP (SKILL.md). Loaded once and attached to every server. Not compiled.
 ```
 
-Protocol logic stays in the top-level modules (`src/fassets.ts`, `src/fdc.ts`, and the rest). `src/tools/*.ts` validates input, calls those modules, and shapes the MCP result. Register every new tool module from `createServer()` in `src/server.ts`. Call `enableToolAliases(server)` before any `registerTool`, as the file already does.
+Protocol logic stays in `src/protocols/` (`fassets.ts`, `fdc.ts`, and the rest). `src/tools/*.ts` validates input, calls those modules, and shapes the MCP result. Register every new tool module from `createServer()` in `src/server/server.ts`. Imports point down only: `core/` imports nothing else in `src/`, and `protocols/` imports only `core/` and other protocols. Do not patch `McpServer` or its low-level `server`: wrap behaviour in `defineTool` instead.
 
 ## Adding or changing a tool
 
 1. Name it `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
-2. Register it with `server.registerTool` in the matching `src/tools/*.ts` file. Reuse params from `src/tools/common.ts` (`networkParam`, `addressParam`, `proofParam`, `fromParam`).
+2. Register it with `defineTool(server, name, config, fn)` from `src/tools/define.ts` in the matching `src/tools/*.ts` file, not with `server.registerTool`. Reuse params from `src/tools/common.ts` (`networkParam`, `addressParam`, `proofParam`, `fromParam`).
 3. Mark reads with `readAnnotations`. Mark transaction builders with `txAnnotations`.
-4. Return a JSON-serializable value through `handler()` from `src/format.ts`.
-5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/config.ts` (same address on every network).
-6. If you rename a tool, keep the old name in `src/tools/aliases.ts`. Remove an alias only in a release that says so in the README.
-7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server.ts` when the area's workflow changes, and this file when a convention changes. A workflow that has a skill is written once, in `skills/<name>/SKILL.md`. The prompt of the same name serves that text, and its arguments live in `WORKFLOW_ARGS` in `src/prompts.ts`. The skill names in the instructions come from the loaded catalog. If `skills/` is missing, the server logs a warning and starts without skills or their prompts, and `pnpm run test:e2e` fails. Do not register any other resource on `skill://`.
+4. Give it an `outputSchema`: a `z.object` describing the JSON the tool returns, with bigints as `z.string()`. Reuse `networkOut`, `amountOut` and `preparedTxOut` from `src/tools/common.ts`. `typecheck` catches a schema field with the wrong type or one `fn` does not return. It cannot catch a returned field the schema leaves out: `test:e2e` fails on those. Return an object, never a bare array. Avoid `Record<string, unknown>` results and `as never` reads in tools, because they switch that check off. `defineTool` sends compact JSON text and the `structuredContent`. If the result does not match the schema (an outside service changed shape), it still returns the data as text, marks it as a tool error, and logs `output_schema_mismatch`. It turns a thrown error into a tool error, and records metrics.
+5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/core/config.ts` (same address on every network).
+6. Renaming a tool breaks clients that call the old name, and there are no aliases. Rename only in a release that lists the old and new names in the README's Renamed tools table.
+7. Update three docs in the same change: the tool table in `README.md`, the `instructions` string in `src/server/server.ts` when the area's workflow changes, and this file when a convention changes. A workflow that has a skill is written once, in `skills/<name>/SKILL.md`. The prompt of the same name serves that text, and its arguments live in `WORKFLOW_ARGS` in `src/server/prompts.ts`. The skill names in the instructions come from the loaded catalog. If `skills/` is missing, the server logs a warning and starts without skills or their prompts, and `pnpm run test:e2e` fails. Do not register any other resource on `skill://`.
 8. Run `pnpm run typecheck`. A new read-only tool also needs a row in the `steps` table of [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) and a row in [TESTING.md](TESTING.md); merge-request CI fails if the row is missing.
 
-The server is read-only on every transport. Transaction builders return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. They do not sign or broadcast. Signing belongs in a later change. Follow the existing helpers in `src/tx.ts` rather than calling `sendTransaction` from a tool file.
+The server is read-only on every transport. Transaction builders return `to`, `data`, `value`, a human-readable summary, and an `eth_call` simulation. They do not sign or broadcast. Signing belongs in a later change. Follow the existing helpers in `src/core/tx.ts` rather than calling `sendTransaction` from a tool file.
 
 ## Conventions
 
 - ESM imports use the `.js` suffix (`from "./config.js"`), matching `NodeNext`.
 - Network selection goes through `getNetworkConfig`. Endpoint overrides are `<NETWORK>_RPC_URL`, `<NETWORK>_DA_LAYER_URL`, `<NETWORK>_VERIFIER_URL`, and `<NETWORK>_P_CHAIN_URL`.
 - Amounts that users type are decimal strings (`"10"`, `"12.5"`) at the tool boundary. Convert to base units inside the protocol module.
-- Describe every zod field. Clients show those strings as the tool schema.
+- Describe every input zod field. Clients show those strings as the tool schema. Describe an output field when its name and type do not explain it (units, null meaning, what to pass it to). Output schemas are in every `tools/list`, so keep those descriptions short.
 - FCC has no transaction builder. Instructions are sent only by an extension's own InstructionSender.
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
@@ -129,7 +143,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 - A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
-- The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs as `USER node`, and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
+- The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs on distroless Node 24 as UID 10001 (matching `runAsUser` in the Helm chart), and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
 ## Documentation
 
@@ -146,7 +160,9 @@ Flag these in review:
 - An `execute` parameter, or a signer, on any transport. The server is read-only.
 - A `sendTransaction` or wallet client call. Signing is not implemented.
 - Imports that drop the `.js` suffix, or CommonJS `require`.
-- A renamed tool with no entry in `src/tools/aliases.ts`.
+- A tool registered with `server.registerTool` instead of `defineTool`, or without an `outputSchema`.
+- An assignment over `McpServer` or `server.server` methods (monkey patching the SDK).
+- A renamed tool that the README's Renamed tools table does not list.
 - A new `register*` function that `createServer()` does not call.
 - Zod fields with no `.describe()`.
 
@@ -163,6 +179,7 @@ Treat signing and XRPL payment construction as critical.
 ## agents: infrastructure
 
 - The production image must stay multi-stage, install from `pnpm-lock.yaml`, and run as a non-root user.
-- `HEALTHCHECK` must hit `GET /health`.
+- Health checks are the Helm chart's Kubernetes probes on `GET /health`. The distroless image has no shell or curl, so the Dockerfile has no `HEALTHCHECK` (`checkov:skip=CKV_DOCKER_2`).
+- Keep the image's `USER` and the chart's `runAsUser`/`runAsGroup` the same numeric UID.
 - Runtime differences (network, RPC URLs) come from environment variables, not from files copied in at build time.
 - Do not add a database or a persistent volume. The server is stateless. Caches are in-memory.

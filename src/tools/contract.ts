@@ -13,14 +13,15 @@ import {
 } from "viem";
 import { formatAbiItem } from "viem/utils";
 import { z } from "zod";
-import { contractNames, decodeRevertData, lookupSignatures, parseBlockRef } from "../chain.js";
-import { getPublicClient } from "../clients.js";
-import { bytecodeSelectors, fetchExplorerContract, readProxySlots, resolveAbi, resolveContract } from "../contract.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
-import { coerceToAbi } from "../fdc.js";
-import { amount, describeError, handler } from "../format.js";
-import { MULTICALL3 } from "../staking.js";
-import { networkParam, optionalAddressParam, readAnnotations } from "./common.js";
+import { contractNames, decodeRevertData, lookupSignatures, parseBlockRef } from "../protocols/chain.js";
+import { getPublicClient } from "../core/clients.js";
+import { bytecodeSelectors, fetchExplorerContract, readProxySlots, resolveAbi, resolveContract } from "../protocols/contract.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { coerceToAbi } from "../protocols/fdc.js";
+import { amount, describeError } from "../core/format.js";
+import { MULTICALL3 } from "../protocols/staking.js";
+import { amountOut, networkOut, networkParam, optionalAddressParam, readAnnotations } from "./common.js";
+import { defineTool } from "./define.js";
 
 const contractParam = z
   .string()
@@ -74,7 +75,8 @@ async function inspectAddress(network: NetworkName, address: Address) {
 }
 
 export function registerContractTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "contract_explore",
     {
       title: "Contract: explore",
@@ -90,9 +92,65 @@ export function registerContractTools(server: McpServer) {
         readState: z.boolean().optional().describe("Call every no-argument view function and show the results (default true)"),
         maxReads: z.number().int().min(0).max(200).optional().describe("Max view functions to call for state (default 60)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string(),
+        registryName: z.string().nullable().describe("FlareContractRegistry name, when registered"),
+        explorer: z.string().optional(),
+        balance: amountOut,
+        type: z.enum(["EOA", "EOA with EIP-7702 delegation", "contract"]),
+        nonce: z.number(),
+        note: z.string().optional(),
+        delegatedTo: z.string().optional().describe("EIP-7702 delegate"),
+        codeSize: z.number().optional().describe("Bytes"),
+        verification: z
+          .union([
+            z.object({
+              name: z.string().nullable(),
+              verified: z.boolean(),
+              compiler: z.string().optional(),
+              language: z.string().optional(),
+              license: z.string().optional(),
+              verifiedAt: z.string().optional(),
+            }),
+            z.string(),
+          ])
+          .optional()
+          .describe("Block explorer verification, or a note when the explorer is unreachable"),
+        creator: z.string().nullable().optional(),
+        creationTx: z.string().nullable().optional(),
+        proxy: z
+          .object({
+            type: z.string().nullable().optional().describe("eip1967, eip1967-beacon, eip1167, or the explorer's proxy type (eip2535, …)"),
+            implementation: z.string().optional(),
+            admin: z.string().optional(),
+            beacon: z.string().optional(),
+            implementations: z.array(z.object({ address: z.string(), name: z.string().nullable() })).optional(),
+          })
+          .nullable()
+          .optional(),
+        token: z
+          .object({ name: z.string().optional(), symbol: z.string(), decimals: z.number(), totalSupply: amountOut.optional() })
+          .optional(),
+        interfaces: z.array(z.string()).optional().describe("ERC-165 interfaces the contract reports"),
+        abiSource: z.string().optional(),
+        functions: z
+          .object({ read: z.array(z.string()), write: z.array(z.string()) })
+          .optional()
+          .describe("Human-readable signatures; [facet] marks the diamond facet"),
+        events: z.array(z.string()).optional(),
+        state: z
+          .record(z.string(), z.unknown())
+          .optional()
+          .describe("Result of each no-argument view function, or { error } when it reverted"),
+        stateNote: z.string().optional(),
+        unknownSelectors: z.array(z.object({ selector: z.string(), guesses: z.array(z.string()) })).optional(),
+        unknownSelectorsNote: z.string().optional(),
+        hint: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, contract, filter, readState = true, maxReads = 60 }) => {
+    async ({ network, contract, filter, readState = true, maxReads = 60 }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const address = await resolveContract(cfg.name, contract);
@@ -115,12 +173,12 @@ export function registerContractTools(server: McpServer) {
       if (!code || code === "0x")
         return {
           ...base,
-          type: "EOA",
+          type: "EOA" as const,
           nonce,
           note: "No code at this address: an externally owned account (or a contract not deployed on this network).",
         };
       if (code.toLowerCase().startsWith("0xef0100") && code.length === 48) {
-        return { ...base, type: "EOA with EIP-7702 delegation", nonce, delegatedTo: `0x${code.slice(8)}` };
+        return { ...base, type: "EOA with EIP-7702 delegation" as const, nonce, delegatedTo: `0x${code.slice(8)}` };
       }
 
       const [proxy, explorer, creation] = await Promise.all([
@@ -205,7 +263,7 @@ export function registerContractTools(server: McpServer) {
 
       return {
         ...base,
-        type: "contract",
+        type: "contract" as const,
         codeSize: (code.length - 2) / 2,
         nonce,
         verification: explorer
@@ -223,12 +281,12 @@ export function registerContractTools(server: McpServer) {
           proxy || explorer?.proxyType
             ? {
                 type: proxy?.type ?? explorer?.proxyType,
-                ...(proxy ?? {}),
+                ...proxy,
                 ...(explorer?.implementations.length ? { implementations: explorer.implementations } : {}),
               }
             : null,
         ...(token ? { token } : {}),
-        ...(interfaces.some(Boolean) ? { interfaces: interfaces.filter(Boolean) } : {}),
+        ...(interfaces.some(Boolean) ? { interfaces: interfaces.filter((i) => i !== null) } : {}),
         abiSource: source,
         functions: {
           read: visible.filter(isRead).map(line),
@@ -246,10 +304,11 @@ export function registerContractTools(server: McpServer) {
           : {}),
         hint: "Use contract_read to call any read function with arguments.",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "contract_read",
     {
       title: "Contract: read",
@@ -273,9 +332,18 @@ export function registerContractTools(server: McpServer) {
         from: optionalAddressParam("msg.sender for the call"),
         block: z.union([z.string(), z.number()]).optional().describe("Block number, hash or tag (default latest)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string(),
+        function: z.string().describe("Human-readable signature that was called"),
+        callType: z.enum(["view", "simulated (not sent)"]),
+        args: z.record(z.string(), z.unknown()).describe("Arguments as encoded, by name"),
+        result: z.unknown().describe("One output as a value; several as an object keyed by output name"),
+        abiSource: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, contract, function: fnInput, args = [], from, block }) => {
+    async ({ network, contract, function: fnInput, args = [], from, block }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const address = await resolveContract(cfg.name, contract);
@@ -329,7 +397,7 @@ export function registerContractTools(server: McpServer) {
           network: cfg.name,
           address,
           function: describeFunction(fn),
-          callType: fn.stateMutability === "view" || fn.stateMutability === "pure" ? "view" : "simulated (not sent)",
+          callType: fn.stateMutability === "view" || fn.stateMutability === "pure" ? ("view" as const) : ("simulated (not sent)" as const),
           args: Object.fromEntries(fn.inputs.map((p, i) => [p.name || `arg${i}`, coerced[i]])),
           result: shapeOutput(fn, result),
           abiSource,
@@ -343,6 +411,6 @@ export function registerContractTools(server: McpServer) {
           `${describeFunction(fn)} reverted: ${decoded?.errorName ? `${decoded.errorName} ${JSON.stringify(decoded.args ?? {}, (_k, v) => (typeof v === "bigint" ? v.toString() : v))}` : describeError(error)}`,
         );
       }
-    }),
+    },
   );
 }

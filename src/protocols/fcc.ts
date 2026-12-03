@@ -2,20 +2,20 @@ import { resolve4, resolve6 } from "node:dns/promises";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { hexToString, isHex, keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
-import { iFlareTeeManagerAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import type { NetworkName } from "./config.js";
-import { getContractAddress } from "./registry.js";
+import { iFlareTeeManagerAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import type { NetworkName } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
 
 /** Public extension ids start here; lower ids are reserved for Flare system extensions. */
 export const FIRST_PUBLIC_EXTENSION_ID = 0x10000n;
 
-export const TEE_STATUS = ["NONE", "INITIALIZED", "PRODUCTION", "SUSPENDED", "PAUSED", "BANNED"] as const;
+const TEE_STATUS = ["NONE", "INITIALIZED", "PRODUCTION", "SUSPENDED", "PAUSED", "BANNED"] as const;
 
 /** OPType values with this prefix are reserved for Flare system operations. */
-export const RESERVED_OP_TYPE_PREFIX = "F_";
+const RESERVED_OP_TYPE_PREFIX = "F_";
 /** System command names: reusing them under a custom OPType silently drops the instruction. */
-export const RESERVED_OP_COMMANDS = [
+const RESERVED_OP_COMMANDS = [
   "TEE_ATTESTATION",
   "TEE_INFO",
   "TEE_BACKUP",
@@ -69,7 +69,7 @@ export function opNameWarnings(opType: string, opCommand: string): string[] {
 }
 
 /** Ethereum-style address of an uncompressed secp256k1 public key given as { x, y }. */
-export const publicKeyAddress = (key: { x: Hex; y: Hex }) => `0x${keccak256(`0x${key.x.slice(2)}${key.y.slice(2)}`).slice(-40)}` as Address;
+const publicKeyAddress = (key: { x: Hex; y: Hex }) => `0x${keccak256(`0x${key.x.slice(2)}${key.y.slice(2)}`).slice(-40)}` as Address;
 
 export async function describeTeeMachine(network: NetworkName, teeId: Address) {
   const client = getPublicClient(network);

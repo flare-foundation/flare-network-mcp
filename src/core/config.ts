@@ -4,7 +4,7 @@ import { flare, flareTestnet, songbird, songbirdTestnet } from "viem/chains";
 export const NETWORKS = ["flare", "coston2", "songbird", "coston"] as const;
 export type NetworkName = (typeof NETWORKS)[number];
 
-export interface NetworkConfig {
+interface NetworkConfig {
   name: NetworkName;
   chain: Chain;
   rpcUrl: string;
@@ -23,7 +23,7 @@ export interface NetworkConfig {
 export const FLARE_CONTRACT_REGISTRY = "0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019" as const;
 
 /** Public verifier API key documented on the Flare Developer Hub. */
-export const PUBLIC_VERIFIER_API_KEY = "00000000-0000-0000-0000-000000000000";
+const PUBLIC_VERIFIER_API_KEY = "00000000-0000-0000-0000-000000000000";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
 

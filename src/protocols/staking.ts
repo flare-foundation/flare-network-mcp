@@ -1,5 +1,5 @@
 import { sha256, toBytes, type Address, type Hex } from "viem";
-import { getNetworkConfig, type NetworkName } from "./config.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
 
 /** RewardsV2Interface.ClaimType. */
 export const CLAIM_TYPES = ["DIRECT", "FEE", "WNAT", "MIRROR", "CCHAIN"] as const;
@@ -53,7 +53,7 @@ export function parseNodeId(nodeId: string): Hex {
   return id;
 }
 
-export interface ProviderMetadata {
+interface ProviderMetadata {
   name: string;
   description?: string;
   url?: string;

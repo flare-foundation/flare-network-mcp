@@ -1,11 +1,11 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { hostHeaderValidation, NodeStreamableHTTPServerTransport, originValidation } from "@modelcontextprotocol/node";
-import { getAccount } from "./clients.js";
-import { DEFAULT_NETWORK } from "./config.js";
-import { FAVICON_SVG, homePage } from "./home.js";
-import { recordSession } from "./metrics.js";
+import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
+import { DEFAULT_NETWORK } from "../core/config.js";
+import { readPublicFiles } from "./home.js";
+import { describeRequest, measureRequest, recordSession, type RequestInfo } from "../core/metrics.js";
 import { createServer } from "./server.js";
-import { shutdownTelemetry } from "./telemetry.js";
+import { shutdownTelemetry } from "../telemetry.js";
 
 const env = (key: string) => process.env[key]?.trim() || undefined;
 const flag = (key: string) => /^(1|true|yes)$/i.test(env(key) ?? "");
@@ -48,8 +48,8 @@ function readJson(req: IncomingMessage): Promise<unknown> {
     req.on("data", (chunk: Buffer) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        reject(new Error("Request body too large"));
-        req.destroy();
+        req.removeAllListeners("data").removeAllListeners("end").pause();
+        reject(Object.assign(new Error("Request body too large"), { status: 413 }));
         return;
       }
       chunks.push(chunk);
@@ -65,10 +65,7 @@ function readJson(req: IncomingMessage): Promise<unknown> {
   });
 }
 
-type McpMessage = {
-  method?: unknown;
-  params?: { name?: unknown; arguments?: unknown; clientInfo?: { name?: unknown; version?: unknown } };
-} | null;
+type McpMessage = { params?: { name?: unknown; arguments?: unknown } } | null;
 
 const header = (req: IncomingMessage, name: string) => [req.headers[name]].flat()[0]?.slice(0, 200);
 
@@ -82,8 +79,9 @@ const clientIp = (req: IncomingMessage) =>
   req.socket.remoteAddress;
 
 /** One JSON line per request, so Loki can tell who is calling (every request, unlike sampled traces). */
-function logRequest(req: IncomingMessage, res: ServerResponse, path: string, start: number, message?: McpMessage) {
-  const { method, params } = message ?? {};
+function logRequest(req: IncomingMessage, res: ServerResponse, path: string, start: number, message?: McpMessage, info?: RequestInfo) {
+  const { method, protocolVersion, clientName, clientVersion } = info ?? {};
+  const params = message?.params;
   console.log(
     JSON.stringify({
       level: "info",
@@ -95,7 +93,8 @@ function logRequest(req: IncomingMessage, res: ServerResponse, path: string, sta
       method,
       tool: method === "tools/call" ? params?.name : undefined,
       args: method === "tools/call" ? JSON.stringify(params?.arguments ?? {}).slice(0, 1024) : undefined,
-      client: method === "initialize" ? `${params?.clientInfo?.name}/${params?.clientInfo?.version}` : undefined,
+      client: clientName ? `${clientName}/${clientVersion}` : undefined,
+      protocol: protocolVersion,
       // 499: the client went away before the response was sent
       status: res.writableFinished ? res.statusCode : 499,
       ms: Math.round(performance.now() - start),
@@ -104,7 +103,7 @@ function logRequest(req: IncomingMessage, res: ServerResponse, path: string, sta
 }
 
 /**
- * Serves MCP over Streamable HTTP (stateless: a fresh server and transport per request).
+ * Serves MCP over Streamable HTTP: 2026-07-28 requests, and 2025-era requests statelessly.
  *
  * Safety defaults:
  * - binds to 127.0.0.1 unless HOST is set; callers are not authenticated
@@ -127,19 +126,24 @@ export async function startHttpServer() {
       "MCP_ALLOW_REMOTE_EXECUTE is refused in HTTP mode. This server does not authenticate callers, so a reachable signer could be spent by anyone.",
     );
   }
+  const { homePage, favicon } = readPublicFiles();
+  const onerror = (error: Error) => console.error("MCP request failed:", error);
+  const mcp = createMcpHandler(createServer, { legacy: "stateless", onerror });
+  const handleMcp = toNodeHandler(mcp, { onerror });
 
   const httpServer = createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
 
     if (url.pathname === "/health" && req.method === "GET") {
-      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, signer: !!getAccount(), readOnly: true });
+      json(res, 200, { status: "ok", defaultNetwork: DEFAULT_NETWORK, readOnly: true });
       return;
     }
     const start = performance.now();
     let message: McpMessage | undefined;
-    res.on("close", () => logRequest(req, res, url.pathname, start, message));
+    let info: RequestInfo | undefined;
+    res.on("close", () => logRequest(req, res, url.pathname, start, message, info));
     if (url.pathname === "/favicon.ico" && req.method === "GET") {
-      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }).end(FAVICON_SVG);
+      res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }).end(favicon);
       return;
     }
     // POST "/" too, so a client configured with just the host (https://mcp.flare.network) works.
@@ -155,7 +159,7 @@ export async function startHttpServer() {
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
         })
-        .end(homePage());
+        .end(homePage);
       return;
     }
     if (req.method !== "POST") {
@@ -170,22 +174,22 @@ export async function startHttpServer() {
     try {
       body = await readJson(req);
     } catch (error) {
-      rpcError(res, 400, (error as Error).message);
+      const status = (error as { status?: number }).status ?? 400;
+      rpcError(res, status, (error as Error).message, status === 413 ? { Connection: "close" } : undefined);
+      if (status === 413) res.on("finish", () => req.destroy());
       return;
     }
 
     message = body as McpMessage;
-    if (message?.method === "initialize") recordSession(message.params?.clientInfo?.name);
+    info = describeRequest(body, header(req, "mcp-protocol-version"));
+    if (info.method === "initialize" || info.method === "server/discover") recordSession(info.clientName);
 
-    const server = createServer();
-    const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-    res.on("close", () => {
-      void transport.close();
-      void server.close();
-    });
     try {
-      await server.connect(transport);
-      await transport.handleRequest(req, res, body);
+      await measureRequest(
+        info,
+        () => handleMcp(req, res, body),
+        () => res.statusCode,
+      );
     } catch (error) {
       console.error("MCP request failed:", error);
       if (!res.headersSent) rpcError(res, 500, "Internal server error");
@@ -193,12 +197,17 @@ export async function startHttpServer() {
   });
 
   await new Promise<void>((resolve) => httpServer.listen(port, host, resolve));
-  const signer = getAccount();
-  console.error(
-    `Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, read-only, signer ${signer ? signer.address : "none"})`,
-  );
+  console.error(`Flare Network MCP listening on http://${host}:${port}${path} (default network ${DEFAULT_NETWORK}, read-only)`);
 
-  const shutdown = () => httpServer.close(() => void shutdownTelemetry().finally(() => process.exit(0)));
+  const shutdown = () =>
+    httpServer.close(
+      () =>
+        void mcp
+          .close()
+          .then(shutdownTelemetry)
+          .finally(() => process.exit(0)),
+    );
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
+  return httpServer;
 }

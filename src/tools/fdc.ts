@@ -1,9 +1,9 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type Hex } from "viem";
 import { z } from "zod";
-import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
+import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
 import {
   ATTESTATION_TYPES,
   defaultSourceChain,
@@ -16,21 +16,23 @@ import {
   verifyProof,
   type AttestationType,
   type SourceChain,
-} from "../fdc.js";
-import { handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { writeContract } from "../tx.js";
+} from "../protocols/fdc.js";
+import { getContractAddress } from "../core/registry.js";
+import { writeContract } from "../core/tx.js";
 import {
   fromParam,
   hexParam,
+  networkOut,
   networkParam,
   optionalAddressParam,
+  preparedTxOut,
   proofParam,
   readAnnotations,
   txAnnotations,
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
+import { defineTool } from "./define.js";
 
 /** XRPL transaction hashes are 64 hex chars without 0x; FDC wants a 0x-prefixed bytes32. */
 const txIdParam = z
@@ -74,8 +76,34 @@ const jsonMapParam = (description: string) =>
     .transform((v) => (v === undefined ? "{}" : typeof v === "string" ? v : JSON.stringify(v)))
     .describe(description);
 
+const preparedRequestOut = z.object({
+  network: networkOut,
+  attestationType: z.enum(ATTESTATION_TYPES),
+  url: z.string().describe("Verifier endpoint that prepared the request"),
+  sourceId: z.string(),
+  status: z.string().describe("Verifier status, VALID on success"),
+  abiEncodedRequest: z.string().describe("Pass to fdc_build_attestation_request and fdc_get_proof"),
+  requestFee: z.string(),
+  nextStep: z.string(),
+});
+
+const abiFieldOut = z.object({
+  name: z.string(),
+  type: z.string().describe("Solidity type, or the struct name"),
+  fields: z.array(z.unknown()).optional().describe("Struct members, each with this same shape"),
+});
+
+const attestationBriefOut = z.object({
+  attestationType: z.enum(ATTESTATION_TYPES),
+  summary: z.string(),
+  sources: z.array(z.enum(SOURCE_CHAINS)).describe("Source chains the type supports"),
+  prepareWith: z.string().describe("Tool that builds the request"),
+  usedFor: z.string().optional(),
+});
+
 export function registerFdcTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_prepare_request",
     {
       title: "FDC: prepare attestation request",
@@ -98,9 +126,10 @@ export function registerFdcTools(server: McpServer) {
           .optional()
           .describe("Raw requestBody for the verifier. Overrides the defaults built from the other fields."),
       }),
+      outputSchema: preparedRequestOut,
       annotations: readAnnotations,
     },
-    handler(async ({ network, attestationType, sourceChain, transactionId, proofOwner, address, requestBody }) => {
+    async ({ network, attestationType, sourceChain, transactionId, proofOwner, address, requestBody }) => {
       const cfg = getNetworkConfig(network);
       let body = requestBody;
       if (!body) {
@@ -122,10 +151,11 @@ export function registerFdcTools(server: McpServer) {
           );
       }
       return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, attestationType), attestationType, body);
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_lookup_attestation_type",
     {
       title: "FDC: describe attestation type",
@@ -138,18 +168,32 @@ export function registerFdcTools(server: McpServer) {
           .optional()
           .describe("Attestation type (omit to list all with their summaries and sources)"),
       }),
+      outputSchema: attestationBriefOut
+        .extend({
+          exampleRequestBody: z.record(z.string(), z.unknown()),
+          verifyFunction: z.string(),
+          requestBody: z.array(abiFieldOut),
+          responseBody: z.array(abiFieldOut),
+          responseHeader: z.array(abiFieldOut),
+          flow: z.string(),
+        })
+        .partial()
+        .extend({ attestationTypes: z.array(attestationBriefOut).optional().describe("Every type, when attestationType is omitted") }),
       annotations: { readOnlyHint: true },
     },
-    handler(async ({ attestationType }) => {
+    async ({ attestationType }) => {
       if (attestationType) return describeAttestationType(attestationType);
-      return ATTESTATION_TYPES.map((type) => {
-        const { summary, sources, prepareWith, usedFor } = describeAttestationType(type);
-        return { attestationType: type, summary, sources, prepareWith, usedFor };
-      });
-    }),
+      return {
+        attestationTypes: ATTESTATION_TYPES.map((type) => {
+          const { summary, sources, prepareWith, usedFor } = describeAttestationType(type);
+          return { attestationType: type, summary, sources, prepareWith, usedFor };
+        }),
+      };
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_prepare_evm_transaction",
     {
       title: "FDC: prepare EVMTransaction request",
@@ -175,31 +219,32 @@ export function registerFdcTools(server: McpServer) {
           .optional()
           .describe("Only these log indices (block-level, sorted); empty = all, up to 50"),
       }),
+      outputSchema: preparedRequestOut,
       annotations: readAnnotations,
     },
-    handler(
-      async ({
-        network,
-        sourceChain,
+
+    async ({
+      network,
+      sourceChain,
+      transactionHash,
+      requiredConfirmations = 1,
+      provideInput = false,
+      listEvents = true,
+      logIndices = [],
+    }) => {
+      const cfg = getNetworkConfig(network);
+      return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"), "EVMTransaction", {
         transactionHash,
-        requiredConfirmations = 1,
-        provideInput = false,
-        listEvents = true,
-        logIndices = [],
-      }) => {
-        const cfg = getNetworkConfig(network);
-        return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"), "EVMTransaction", {
-          transactionHash,
-          requiredConfirmations: String(requiredConfirmations),
-          provideInput,
-          listEvents,
-          logIndices: [...logIndices].sort((a, b) => a - b),
-        });
-      },
-    ),
+        requiredConfirmations: String(requiredConfirmations),
+        provideInput,
+        listEvents,
+        logIndices: [...logIndices].sort((a, b) => a - b),
+      });
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_prepare_web2json",
     {
       title: "FDC: prepare Web2Json request",
@@ -219,15 +264,17 @@ export function registerFdcTools(server: McpServer) {
           .describe('jq filter producing the values to encode, e.g. "{name: .name, height: (.height | tonumber)}"'),
         abiSignature: abiSignatureParam,
       }),
+      outputSchema: preparedRequestOut,
       annotations: readAnnotations,
     },
-    handler(async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }) => {
+    async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }) => {
       const cfg = getNetworkConfig(network);
       return prepareWithFee(cfg.name, "web2", "Web2Json", { url, httpMethod, headers, queryParams, body, postProcessJq, abiSignature });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_build_attestation_request",
     {
       title: "Build FDC attestation-request transaction",
@@ -237,9 +284,10 @@ export function registerFdcTools(server: McpServer) {
         abiEncodedRequest: hexParam("abiEncodedRequest from fdc_prepare_request"),
         from: fromParam,
       }),
+      outputSchema: preparedTxOut.extend({ nextStep: z.string() }),
       annotations: txAnnotations,
     },
-    handler(async ({ network, abiEncodedRequest, from }) => {
+    async ({ network, abiEncodedRequest, from }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const [hub, feeConfig] = await Promise.all([
@@ -266,10 +314,11 @@ export function registerFdcTools(server: McpServer) {
         ...result,
         nextStep: "After the transaction is sent, call fdc_get_proof with requestTxHash (the round id is derived from it).",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_get_proof",
     {
       title: "FDC: get proof",
@@ -283,18 +332,30 @@ export function registerFdcTools(server: McpServer) {
         requestTxHash: hexParam("Transaction hash of the FdcHub.requestAttestation call").optional(),
         timeoutSeconds: z.number().int().min(0).max(600).optional().describe("How long to wait for finalization (default 240)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        attestationType: z.enum(ATTESTATION_TYPES),
+        roundId: z.string(),
+        status: z.enum(["ready", "pending"]),
+        reason: z.string().optional().describe("Why the proof is not available yet"),
+        proof: z
+          .object({ merkleProof: z.array(z.string()), data: z.unknown().describe("Decoded response struct") })
+          .optional()
+          .describe("Pass to fdc_verify_proof or a transaction builder that takes a proof"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }) => {
+    async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }) => {
       const cfg = getNetworkConfig(network);
       const round = roundId ?? (requestTxHash ? await roundIdForTx(cfg.name, requestTxHash) : undefined);
       if (round === undefined) throw new Error("Provide roundId or requestTxHash.");
       const result = await getProof(cfg.name, attestationType, round, abiEncodedRequest, timeoutSeconds);
       return { network: cfg.name, attestationType, roundId: round, ...result };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_verify_proof",
     {
       title: "FDC: verify proof",
@@ -305,15 +366,22 @@ export function registerFdcTools(server: McpServer) {
         attestationType: z.enum(ATTESTATION_TYPES).describe("Attestation type of the proof"),
         proof: proofParam,
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        attestationType: z.enum(ATTESTATION_TYPES),
+        fdcVerification: z.string(),
+        valid: z.boolean(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, attestationType, proof }) => {
+    async ({ network, attestationType, proof }) => {
       const cfg = getNetworkConfig(network);
       return { network: cfg.name, attestationType, ...(await verifyProof(cfg.name, attestationType, proof)) };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_get_round_status",
     {
       title: "FDC: voting round status",
@@ -323,15 +391,23 @@ export function registerFdcTools(server: McpServer) {
         network: networkParam,
         roundId: uintParam("Voting round id (default: the round before the current one)").optional(),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        currentRoundId: z.string(),
+        blockTimestamp: z.string(),
+        roundId: z.string(),
+        finalized: z.boolean().describe("Proofs for requests submitted in roundId can be fetched"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, roundId }) => {
+    async ({ network, roundId }) => {
       const cfg = getNetworkConfig(network);
       return { network: cfg.name, ...(await roundStatus(cfg.name, roundId)) };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "fdc_decode_web2json",
     {
       title: "FDC: decode Web2Json data",
@@ -341,12 +417,13 @@ export function registerFdcTools(server: McpServer) {
         abiEncodedData: hexParam("data.responseBody.abiEncodedData from the proof"),
         abiSignature: abiSignatureParam,
       }),
+      outputSchema: z.object({ decoded: z.unknown().describe("Decoded struct") }),
       annotations: { readOnlyHint: true },
     },
-    handler(async ({ abiEncodedData, abiSignature }) => {
+    async ({ abiEncodedData, abiSignature }) => {
       const param = JSON.parse(abiSignature) as AbiParameter;
       const [decoded] = decodeAbiParameters([param], abiEncodedData as Hex);
       return { decoded };
-    }),
+    },
   );
 }

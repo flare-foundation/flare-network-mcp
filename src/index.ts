@@ -1,24 +1,18 @@
 #!/usr/bin/env node
-import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
-import { getAccount } from "./clients.js";
-import { DEFAULT_NETWORK } from "./config.js";
-import { startHttpServer } from "./http.js";
-import { createServer } from "./server.js";
+import { serveStdio } from "@modelcontextprotocol/server/stdio";
+import { DEFAULT_NETWORK } from "./core/config.js";
+import { startHttpServer } from "./server/http.js";
+import { createServer } from "./server/server.js";
 
 // `--http` or MCP_TRANSPORT=http serves Streamable HTTP; otherwise stdio for local clients.
 const useHttp = process.argv.includes("--http") || process.env.MCP_TRANSPORT?.trim().toLowerCase() === "http";
 
 if (useHttp) {
-  try {
-    await startHttpServer();
-  } catch (error) {
-    console.error((error as Error).message);
+  await startHttpServer().catch((error: Error) => {
+    console.error(error.message);
     process.exit(1);
-  }
+  });
 } else {
-  await createServer().connect(new StdioServerTransport());
-  const signer = getAccount();
-  console.error(
-    `Flare Network MCP running on stdio (default network ${DEFAULT_NETWORK}, read-only, signer ${signer ? signer.address : "none — transaction builders only"})`,
-  );
+  serveStdio(createServer, { onerror: (error) => console.error("MCP stdio error:", error) });
+  console.error(`Flare Network MCP running on stdio (default network ${DEFAULT_NETWORK}, read-only)`);
 }

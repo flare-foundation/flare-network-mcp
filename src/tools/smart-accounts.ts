@@ -13,13 +13,13 @@ import {
   type Hex,
 } from "viem";
 import { z } from "zod";
-import { iAssetManagerAbi, iMasterAccountControllerAbi, iMemoInstructionsFacetAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
-import { fassetsErrorsAbi } from "../errors.js";
-import { grossPaymentForNet, readMintingParams, toUBA } from "../fassets.js";
-import { amount, handler } from "../format.js";
-import { getFAsset } from "../registry.js";
+import { iAssetManagerAbi, iMasterAccountControllerAbi, iMemoInstructionsFacetAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { fassetsErrorsAbi } from "../core/errors.js";
+import { grossPaymentForNet, readMintingParams, toUBA } from "../protocols/fassets.js";
+import { amount } from "../core/format.js";
+import { getFAsset } from "../core/registry.js";
 import {
   assertValidNonceIncrease,
   decodeInstruction,
@@ -39,21 +39,25 @@ import {
   XRPL_MEMO_MAX_BYTES,
   type Call,
   type InstructionName,
-} from "../smart-accounts.js";
-import { writeContract } from "../tx.js";
-import { coerceToAbi } from "../fdc.js";
+} from "../protocols/smart-accounts.js";
+import { writeContract } from "../core/tx.js";
+import { coerceToAbi } from "../protocols/fdc.js";
 import {
   addressParam,
+  amountOut,
   decimalAmountParam,
   fromParam,
   hexParam,
+  networkOut,
   networkParam,
+  preparedTxOut,
   proofParam,
   readAnnotations,
   txAnnotations,
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
+import { defineTool } from "./define.js";
 
 const saNetworkParam = networkParam.describe(
   "Flare network with Smart Accounts: flare (mainnet, default) or coston2. Not on Songbird/Coston.",
@@ -134,8 +138,51 @@ const xrplPayment = (destination: string, amountXrp: string, memoData: Hex) => (
   DestinationTag: "do not set: a destination tag credits the tag holder instead of the smart account",
 });
 
+const xrplPaymentOut = z
+  .object({
+    TransactionType: z.string().describe("Always Payment"),
+    Destination: z.string().describe("XRPL address to pay"),
+    Amount: z.object({ xrp: z.string(), drops: z.string() }),
+    Memos: z.array(z.object({ Memo: z.object({ MemoData: z.string().describe("Hex, no 0x prefix") }) })),
+    DestinationTag: z.string().describe("Never set a destination tag on this payment"),
+  })
+  .describe("XRPL Payment for the user's XRPL wallet to sign. This server does not submit it.");
+
+const paymentBreakdownOut = z.object({
+  netMintedFxrp: z.string(),
+  grossUBA: z.string(),
+  feeBIPS: z.string(),
+  minimumFeeUBA: z.string(),
+  executorFeeUBA: z.string(),
+});
+
+const decodedInstructionOut = z.object({
+  kind: z.enum(["memo", "paymentReference"]),
+  description: z.string().optional(),
+  walletId: z.number(),
+  opcode: z.string().optional().describe("Memo opcode, e.g. 0xfe"),
+  executorFeeUBA: z.string().optional(),
+  length: z.number().optional().describe("Memo length in bytes"),
+  userOpHash: z.string().optional(),
+  userOpData: z.string().optional(),
+  targetTxId: z.string().optional(),
+  newNonce: z.string().optional(),
+  body: z.string().optional(),
+  warning: z.string().optional(),
+  instructionId: z.string().optional().describe("Payment-reference instruction id"),
+  instruction: z.string().optional(),
+  value: z.string().optional(),
+  valueUnit: z.string().optional(),
+  recipient: z.string().optional(),
+  agentVaultId: z.number().optional(),
+  vaultId: z.number().optional(),
+});
+
+const tokenBalanceOut = amountOut.extend({ token: z.string().optional() });
+
 export function registerSmartAccountTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "sa_get_info",
     {
       title: "Smart Accounts: overview",
@@ -143,9 +190,32 @@ export function registerSmartAccountTools(server: McpServer) {
         "Flare Smart Accounts (XRPL users acting on Flare without FLR) configuration from the MasterAccountController: operator XRPL wallets for payment-reference instructions, " +
         "Core Vault address for direct-minting memo instructions, executor and fee, per-instruction fees (in XRP), registered Firelight/Upshift vaults and agent vaults, pause state.",
       inputSchema: z.object({ network: saNetworkParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        masterAccountController: z.string(),
+        paused: z.boolean(),
+        operatorXrplWallets: z.array(z.string()).describe("Pay payment-reference instructions to one of these"),
+        coreVaultXrplAddress: z.string().describe("Pay direct-minting memo instructions here"),
+        executor: z.object({ address: z.string(), fee: z.string() }),
+        defaultInstructionFeeXrp: z.string(),
+        instructionFees: z.array(z.object({ instruction: z.string(), id: z.string(), feeXrp: z.string() })),
+        paymentProofValiditySeconds: z.string(),
+        vaults: z.array(
+          z.object({
+            vaultId: z.number(),
+            address: z.string(),
+            vaultType: z.number(),
+            name: z.string().nullable(),
+            symbol: z.string().nullable(),
+            decimals: z.number().nullable(),
+          }),
+        ),
+        agentVaults: z.array(z.object({ agentVaultId: z.number(), address: z.string() })),
+        flows: z.object({ paymentReference: z.string(), directMinting: z.string() }),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network }) => {
+    async ({ network }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const mac = await masterAccountController(cfg.name);
@@ -188,10 +258,11 @@ export function registerSmartAccountTools(server: McpServer) {
             "Send an XRPL Payment to the Core Vault whose memo is a 0xFE/0xFF custom instruction (sa_build_custom_instruction); FXRP is minted to the smart account and the calls run atomically.",
         },
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_get_account",
     {
       title: "Smart Accounts: get account",
@@ -203,9 +274,29 @@ export function registerSmartAccountTools(server: McpServer) {
         xrplAddress: xrplAddressParam.optional(),
         address: addressParam("Flare address to check instead of an XRPL address").optional(),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string().optional(),
+        isSmartAccount: z.boolean().optional().describe("false when address is not a smart account; the other fields are then absent"),
+        xrplOwner: z.string().optional(),
+        personalAccount: z.string().optional(),
+        deployed: z.boolean().optional(),
+        nonce: z.string().optional().describe("Nonce the next PackedUserOperation must use"),
+        pinnedExecutor: z.string().nullable().optional(),
+        balances: z
+          .record(
+            z.string(),
+            z.union([
+              tokenBalanceOut,
+              z.array(z.object({ vaultId: z.number(), address: z.string(), vaultType: z.number(), shares: z.string(), assets: amountOut })),
+            ]),
+          )
+          .optional()
+          .describe("Native (FLR or C2FLR), wrapped (WFLR or WC2FLR) and FXRP balances by symbol, plus vaults: share balances"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, xrplAddress, address }) => {
+    async ({ network, xrplAddress, address }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const mac = await masterAccountController(cfg.name);
@@ -248,10 +339,11 @@ export function registerSmartAccountTools(server: McpServer) {
           })),
         },
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_encode_instruction",
     {
       title: "Smart Accounts: encode instruction",
@@ -274,9 +366,18 @@ export function registerSmartAccountTools(server: McpServer) {
         recipient: addressParam("Recipient Flare address (fxrp_transfer)").optional(),
         vaultId: z.number().int().min(0).max(65535).optional().describe("Vault id from sa_get_info (Firelight/Upshift instructions)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        instruction: z.string(),
+        paymentReference: z.string().describe("32-byte instruction for the XRPL payment memo"),
+        decoded: decodedInstructionOut,
+        instructionFeeXrp: z.string(),
+        xrplPayment: xrplPaymentOut,
+        note: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, instruction, walletId = 0, amount: amountStr, lots, period, date, recipient, vaultId }) => {
+    async ({ network, instruction, walletId = 0, amount: amountStr, lots, period, date, recipient, vaultId }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const mac = await masterAccountController(cfg.name);
@@ -321,22 +422,25 @@ export function registerSmartAccountTools(server: McpServer) {
         xrplPayment: xrplPayment(operators[0], formatUnits(fee, FXRP_DECIMALS), encoded),
         note: "Sign and send the XRPL Payment from the smart account's XRPL owner wallet. The operator proves it with FDC and calls executeInstruction on Flare.",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_decode_instruction",
     {
       title: "Smart Accounts: decode instruction",
       description:
         "Decode a 32-byte payment-reference instruction or a direct-minting memo (0xFE, 0xFF, 0xE0, 0xE1, 0xE2, 0xD0, 0xD1) into its fields. Offline.",
       inputSchema: z.object({ data: hexParam("Instruction or memo bytes (XRPL MemoData with 0x prefix)") }),
+      outputSchema: decodedInstructionOut,
       annotations: { readOnlyHint: true },
     },
-    handler(async ({ data }) => decodeInstruction(data)),
+    async ({ data }) => decodeInstruction(data),
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_build_custom_instruction",
     {
       title: "Smart Accounts: build custom instruction",
@@ -356,76 +460,94 @@ export function registerSmartAccountTools(server: McpServer) {
         executorFee: executorFeeParam,
         nonce: uintParam("Override the nonce (default: current getNonce)").optional(),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        xrplOwner: z.string(),
+        personalAccount: z.string(),
+        variant: z.enum(["fe", "ff"]),
+        nonce: z.string(),
+        calls: z.array(z.object({ target: z.string(), value: z.string().describe("Wei"), data: z.string() })),
+        userOpData: z.string().describe("abi.encode(PackedUserOperation); the executor passes it to sa_build_executor_transaction"),
+        userOpHash: z.string().optional(),
+        memoData: z.string(),
+        memoBytes: z.number(),
+        executorMsgValue: amountOut.extend({ note: z.string() }),
+        personalAccountNativeBalance: z.string(),
+        xrplPayment: xrplPaymentOut,
+        paymentBreakdown: paymentBreakdownOut,
+        nextSteps: z.string(),
+        warnings: z.array(z.string()),
+      }),
       annotations: readAnnotations,
     },
-    handler(
-      async ({ network, xrplAddress, calls: rawCalls, variant = "fe", netMintAmount, walletId = 0, executorFee, nonce: nonceOverride }) => {
-        const cfg = getNetworkConfig(network);
-        const client = getPublicClient(cfg.name);
-        const mac = await masterAccountController(cfg.name);
-        const personalAccount = await resolvePersonalAccount(cfg.name, xrplAddress);
-        const [currentNonce, pinnedExecutor, nativeBalance] = await Promise.all([
-          client.readContract({ ...mac, functionName: "getNonce", args: [personalAccount] }),
-          client.readContract({ ...mac, functionName: "getExecutor", args: [personalAccount] }),
-          client.getBalance({ address: personalAccount }),
-        ]);
-        const nonce = nonceOverride ?? currentNonce;
-        const calls = rawCalls.map(buildCall);
-        const totalValue = calls.reduce((a, c) => a + c.value, 0n);
-        const executorFeeUBA = executorFee ? parseUnits(executorFee, FXRP_DECIMALS) : 0n;
-        const userOpData = encodeUserOp(personalAccount, nonce, calls);
-        const memoData =
-          variant === "fe"
-            ? encodeCustomInstructionMemo(walletId, executorFeeUBA, userOpData)
-            : encodeMemoFieldInstruction(walletId, executorFeeUBA, userOpData);
-        const net = netMintAmount ?? "0";
-        const payment = await coreVaultPayment(cfg.name, net);
 
-        const warnings: string[] = [];
-        if (nonce !== currentNonce)
-          warnings.push(
-            `nonce ${nonce} differs from the current nonce ${currentNonce}; the instruction reverts with InvalidNonce unless the nonce reaches ${nonce} first.`,
-          );
-        if (variant === "ff" && size(memoData) > XRPL_MEMO_MAX_BYTES)
-          warnings.push(`Memo is ${size(memoData)} bytes, over the XRPL ${XRPL_MEMO_MAX_BYTES}-byte cap. Use variant fe.`);
-        if (variant === "ff" && Number(net) <= 0)
-          warnings.push("variant ff with netMintAmount 0: fee-only direct mints are only documented for the fe variant.");
-        if (!/^0x0+$/.test(pinnedExecutor))
-          warnings.push(`The account has a pinned executor ${pinnedExecutor}; only it can execute (WrongExecutor otherwise).`);
+    async ({ network, xrplAddress, calls: rawCalls, variant = "fe", netMintAmount, walletId = 0, executorFee, nonce: nonceOverride }) => {
+      const cfg = getNetworkConfig(network);
+      const client = getPublicClient(cfg.name);
+      const mac = await masterAccountController(cfg.name);
+      const personalAccount = await resolvePersonalAccount(cfg.name, xrplAddress);
+      const [currentNonce, pinnedExecutor, nativeBalance] = await Promise.all([
+        client.readContract({ ...mac, functionName: "getNonce", args: [personalAccount] }),
+        client.readContract({ ...mac, functionName: "getExecutor", args: [personalAccount] }),
+        client.getBalance({ address: personalAccount }),
+      ]);
+      const nonce = nonceOverride ?? currentNonce;
+      const calls = rawCalls.map(buildCall);
+      const totalValue = calls.reduce((a, c) => a + c.value, 0n);
+      const executorFeeUBA = executorFee ? parseUnits(executorFee, FXRP_DECIMALS) : 0n;
+      const userOpData = encodeUserOp(personalAccount, nonce, calls);
+      const memoData =
+        variant === "fe"
+          ? encodeCustomInstructionMemo(walletId, executorFeeUBA, userOpData)
+          : encodeMemoFieldInstruction(walletId, executorFeeUBA, userOpData);
+      const net = netMintAmount ?? "0";
+      const payment = await coreVaultPayment(cfg.name, net);
+
+      const warnings: string[] = [];
+      if (nonce !== currentNonce)
         warnings.push(
-          "Do not send another custom instruction with the same nonce until this one has executed or been recovered (0xE0/0xE1).",
+          `nonce ${nonce} differs from the current nonce ${currentNonce}; the instruction reverts with InvalidNonce unless the nonce reaches ${nonce} first.`,
         );
+      if (variant === "ff" && size(memoData) > XRPL_MEMO_MAX_BYTES)
+        warnings.push(`Memo is ${size(memoData)} bytes, over the XRPL ${XRPL_MEMO_MAX_BYTES}-byte cap. Use variant fe.`);
+      if (variant === "ff" && Number(net) <= 0)
+        warnings.push("variant ff with netMintAmount 0: fee-only direct mints are only documented for the fe variant.");
+      if (!/^0x0+$/.test(pinnedExecutor))
+        warnings.push(`The account has a pinned executor ${pinnedExecutor}; only it can execute (WrongExecutor otherwise).`);
+      warnings.push(
+        "Do not send another custom instruction with the same nonce until this one has executed or been recovered (0xE0/0xE1).",
+      );
 
-        return {
-          network: cfg.name,
-          xrplOwner: xrplAddress,
-          personalAccount,
-          variant,
-          nonce,
-          calls,
-          userOpData,
-          userOpHash: variant === "fe" ? `0x${memoData.slice(-64)}` : undefined,
-          memoData,
-          memoBytes: size(memoData),
-          executorMsgValue: {
-            raw: totalValue,
-            formatted: `${formatEther(totalValue)} ${cfg.chain.nativeCurrency.symbol}`,
-            note: "Sum of call values; the executor attaches it to executeDirectMintingWithData / executeDirectMinting.",
-          },
-          personalAccountNativeBalance: `${formatEther(nativeBalance)} ${cfg.chain.nativeCurrency.symbol}`,
-          xrplPayment: xrplPayment(payment.coreVaultAddress, payment.amountXrp, memoData),
-          paymentBreakdown: payment.breakdown,
-          nextSteps:
-            variant === "fe"
-              ? "1) Send the XRPL Payment. 2) The executor proves it (fdc_prepare_request XRPPayment → fdc_build_attestation_request → fdc_get_proof) and calls sa_build_executor_transaction with the proof and userOpData."
-              : "1) Send the XRPL Payment. 2) Any executor proves it with FDC and calls fassets_build_execute_minting (executeDirectMinting) with the proof.",
-          warnings,
-        };
-      },
-    ),
+      return {
+        network: cfg.name,
+        xrplOwner: xrplAddress,
+        personalAccount,
+        variant,
+        nonce,
+        calls,
+        userOpData,
+        userOpHash: variant === "fe" ? `0x${memoData.slice(-64)}` : undefined,
+        memoData,
+        memoBytes: size(memoData),
+        executorMsgValue: {
+          raw: totalValue,
+          formatted: `${formatEther(totalValue)} ${cfg.chain.nativeCurrency.symbol}`,
+          note: "Sum of call values; the executor attaches it to executeDirectMintingWithData / executeDirectMinting.",
+        },
+        personalAccountNativeBalance: `${formatEther(nativeBalance)} ${cfg.chain.nativeCurrency.symbol}`,
+        xrplPayment: xrplPayment(payment.coreVaultAddress, payment.amountXrp, memoData),
+        paymentBreakdown: payment.breakdown,
+        nextSteps:
+          variant === "fe"
+            ? "1) Send the XRPL Payment. 2) The executor proves it (fdc_prepare_request XRPPayment → fdc_build_attestation_request → fdc_get_proof) and calls sa_build_executor_transaction with the proof and userOpData."
+            : "1) Send the XRPL Payment. 2) Any executor proves it with FDC and calls fassets_build_execute_minting (executeDirectMinting) with the proof.",
+        warnings,
+      };
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_build_recovery_instruction",
     {
       title: "Smart Accounts: build recovery memo",
@@ -442,9 +564,22 @@ export function registerSmartAccountTools(server: McpServer) {
         walletId: walletIdParam,
         executorFee: executorFeeParam,
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        xrplOwner: z.string(),
+        personalAccount: z.string(),
+        kind: z.enum(["skip_memo", "fast_forward_nonce"]),
+        targetTxId: z.string().optional(),
+        currentNonce: z.string().optional(),
+        newNonce: z.string().optional(),
+        nextSteps: z.string(),
+        memoData: z.string(),
+        xrplPayment: xrplPaymentOut,
+        paymentBreakdown: paymentBreakdownOut,
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, xrplAddress, kind, targetTxId, newNonce, netMintAmount = "1", walletId = 0, executorFee }) => {
+    async ({ network, xrplAddress, kind, targetTxId, newNonce, netMintAmount = "1", walletId = 0, executorFee }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const mac = await masterAccountController(cfg.name);
@@ -452,8 +587,9 @@ export function registerSmartAccountTools(server: McpServer) {
         throw new Error("Recovery payments must mint a positive net amount (fee-only direct mints revert).");
       const personalAccount = await resolvePersonalAccount(cfg.name, xrplAddress);
       const executorFeeUBA = executorFee ? parseUnits(executorFee, FXRP_DECIMALS) : 0n;
-      const out: Record<string, unknown> = { network: cfg.name, xrplOwner: xrplAddress, personalAccount, kind };
+      const head = { network: cfg.name, xrplOwner: xrplAddress, personalAccount, kind };
       let memoData: Hex;
+      let detail: { targetTxId?: Hex; currentNonce?: bigint; newNonce?: bigint; nextSteps: string };
       if (kind === "skip_memo") {
         if (!targetTxId) throw new Error("skip_memo needs targetTxId (the stuck XRPL payment).");
         const used = await client.readContract({ ...mac, functionName: "isTransactionIdUsed", args: [targetTxId] });
@@ -462,10 +598,12 @@ export function registerSmartAccountTools(server: McpServer) {
             `XRPL transaction ${targetTxId} is already used on-chain, so there is nothing to skip. If its user operation was abandoned, use fast_forward_nonce.`,
           );
         memoData = encodeSkipMemo(walletId, executorFeeUBA, targetTxId);
-        out.targetTxId = targetTxId;
-        out.nextSteps =
-          "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with the recovery proof and data 0x (emits IgnoreMemoSet). " +
-          "3) The executor re-submits the stuck payment's proof (0xFE: with the original userOpData; 0xFF: data 0x); FXRP is minted without running the old user operation.";
+        detail = {
+          targetTxId,
+          nextSteps:
+            "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with the recovery proof and data 0x (emits IgnoreMemoSet). " +
+            "3) The executor re-submits the stuck payment's proof (0xFE: with the original userOpData; 0xFF: data 0x); FXRP is minted without running the old user operation.",
+        };
       } else {
         const current = await client.readContract({ ...mac, functionName: "getNonce", args: [personalAccount] });
         const target = newNonce ?? current + 1n;
@@ -476,21 +614,26 @@ export function registerSmartAccountTools(server: McpServer) {
             throw new Error(`Stuck payment ${targetTxId} is not minted yet. Run skip_memo recovery first, then fast-forward the nonce.`);
         }
         memoData = encodeFastForwardNonce(walletId, executorFeeUBA, target);
-        Object.assign(out, { currentNonce: current, newNonce: target });
-        out.nextSteps =
-          "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with its proof and data 0x (emits NonceIncreased). 3) Build the next custom instruction with the new nonce.";
+        detail = {
+          currentNonce: current,
+          newNonce: target,
+          nextSteps:
+            "1) Send the XRPL Payment. 2) The executor calls sa_build_executor_transaction with its proof and data 0x (emits NonceIncreased). 3) Build the next custom instruction with the new nonce.",
+        };
       }
       const payment = await coreVaultPayment(cfg.name, netMintAmount);
       return {
-        ...out,
+        ...head,
+        ...detail,
         memoData,
         xrplPayment: xrplPayment(payment.coreVaultAddress, payment.amountXrp, memoData),
         paymentBreakdown: payment.breakdown,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_build_executor_transaction",
     {
       title: "Build Smart Accounts executor transaction",
@@ -504,9 +647,10 @@ export function registerSmartAccountTools(server: McpServer) {
         value: decimalAmountParam("Native value to attach = sum of call values (default 0)").optional(),
         from: fromParam,
       }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, proof, data, value, from }) => {
+    async ({ network, proof, data, value, from }) => {
       const cfg = getNetworkConfig(network);
       const ctx = await getFAsset(cfg.name, "FXRP");
       // The function plus MasterAccountController memo errors/events, so reverts like InvalidNonce decode by name.
@@ -527,23 +671,29 @@ export function registerSmartAccountTools(server: McpServer) {
         from,
         summary: { assetManager: ctx.assetManager, dataBytes: size(data) },
       });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "sa_check_transaction",
     {
       title: "Smart Accounts: check XRPL transaction",
       description:
         "Whether an XRPL payment has already been consumed by the MasterAccountController (isTransactionIdUsed). Use it before recovery: unused → skip_memo; used → fast_forward_nonce if its user operation was abandoned.",
       inputSchema: z.object({ network: saNetworkParam, transactionId: txIdParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        transactionId: z.string(),
+        used: z.boolean().describe("Already consumed by the MasterAccountController"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, transactionId }) => {
+    async ({ network, transactionId }) => {
       const cfg = getNetworkConfig(network);
       const mac = await masterAccountController(cfg.name);
       const used = await getPublicClient(cfg.name).readContract({ ...mac, functionName: "isTransactionIdUsed", args: [transactionId] });
       return { network: cfg.name, transactionId, used };
-    }),
+    },
   );
 }

@@ -10,7 +10,7 @@ import { getPublicClient } from "./clients.js";
 import { getNetworkConfig, type NetworkName } from "./config.js";
 import { describeError } from "./format.js";
 
-export interface WriteRequest<abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">> {
+interface WriteRequest<abi extends Abi, fn extends ContractFunctionName<abi, "nonpayable" | "payable">> {
   network?: NetworkName;
   address: Address;
   abi: abi;

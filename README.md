@@ -73,12 +73,12 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 | `pnpm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
 | `pnpm run test:e2e` | Headless read-only checks against `node dist/index.js`, no Inspector needed. Build first |
 
-Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, and `pnpm run test:e2e`. The call list is in [TESTING.md](TESTING.md).
+Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, `pnpm run test:unit`, and `pnpm run test:e2e`. The call list is in [TESTING.md](TESTING.md).
 
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
 ```bash
-pnpm dlx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
+pnpm dlx @modelcontextprotocol/inspector -e NETWORK=coston2 node --import tsx src/index.ts
 ```
 
 You can also edit environment variables in the Inspector sidebar, then reconnect.
@@ -128,7 +128,16 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 
 ## HTTP server
 
-The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP, JSON responses) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
+The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
+
+### Protocol versions
+
+Both transports speak two MCP protocol versions:
+
+- **2026-07-28.** A client that negotiates it (`versionNegotiation: { mode: "auto" }` in the TypeScript SDK) starts with `server/discover`, sends no `initialize`, and puts `Mcp-Method` (and `Mcp-Name` for `tools/call` and `resources/read`) on every HTTP request. Replies are JSON. `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `server/discover` are marked `cacheScope: "public"` for an hour; `resources/read` is not cached.
+- **2025-era (2025-11-25 and older).** Clients that send `initialize` work as before, without sessions. Over HTTP the reply to each request is a one-event `text/event-stream` instead of plain JSON; MCP clients read both.
+
+The server answers whichever version a client speaks, so nothing needs configuring.
 
 A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). `POST /` is the same MCP endpoint as `POST /mcp`. Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`.
 
@@ -251,9 +260,11 @@ Tools that would change chain state build a transaction. They return the unsigne
 
 Tool names follow `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
 
+Every tool declares an `outputSchema` and returns its result twice: as JSON text, and as `structuredContent` that matches the schema. Integers that can exceed 2^53 (amounts in base units, block numbers, ids) are decimal strings. The top level is always an object: `network_get_info` returns `{ networks: [...] }`, and `fdc_lookup_attestation_type` without a type returns `{ attestationTypes: [...] }`.
+
 ### Renamed tools
 
-Some tools were renamed to this scheme. The old names still work: calls to them run the new tool. They are omitted from `tools/list`, so the tool list does not double. This keeps saved prompts and clients with a stale tool list working (see [Cursor](#cursor)). An old name is removed only in a release that says so. The map is in [`src/tools/aliases.ts`](src/tools/aliases.ts).
+Some tools were renamed to this scheme. The old names are removed: a call to one fails with `Tool … not found`. Update saved prompts and restart clients that hold a stale tool list (see [Cursor](#cursor)). Use this table to find the new name.
 
 | Old name | New name |
 |---|---|
@@ -370,7 +381,7 @@ Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
 |---|---|
 | `fcc_get_info` | `FlareTeeManager` overview: extension count, default fee, supported platforms and key types, cosigners, active machines |
 | `fcc_list_extensions` | Public extensions (newest first) with owner, InstructionSender, and active machines. Filter by owner |
-| `fcc_get_extension` | One extension: owner, InstructionSender, active TEE machines, whitelisted code hashes, governance, pause state |
+| `fcc_get_extension` | One extension: owner, InstructionSender, active TEE machines, whitelisted code hashes, governance (null with a note when none is set yet), pause state |
 | `fcc_list_tee_machines` | Active (PRODUCTION) TEE machines, for one extension or all |
 | `fcc_get_tee_machine` | Machine status, code hash, platform, public key (for ECIES), availability check. Optional `/info` on the machine's registered https proxy when that address is public |
 | `fcc_get_operation_fee` | Instruction fee for an OPType and OPCommand pair. Warns about reserved `F_` types and system command names |

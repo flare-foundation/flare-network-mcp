@@ -2,7 +2,7 @@
 
 `pnpm run test:e2e` runs [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) on Node's test runner (`node --test`). It connects one MCP SDK client to `node dist/index.js` and keeps that connection for the whole run. Merge requests run it from [`.gitlab-ci.yml`](.gitlab-ci.yml) after `pnpm run typecheck` and `pnpm run build`.
 
-Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. A rejected call must fail, and its error text must contain the phrase in the table. No tool accepts `execute`. Build first: `pnpm run build`.
+Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. So does a successful call whose `structuredContent` is missing or lacks a field the JSON text has: that field is missing from the tool's `outputSchema`. A rejected call must fail, and its error text must contain the phrase in the table. No tool accepts `execute`. Build first: `pnpm run build`.
 
 Each tool is one test. The run prints a pass or fail line per tool and writes `junit.xml`, which GitLab shows on the merge request. A call that fails with a rate limit, timeout, or 5xx from a live service is retried after 10 and then 30 seconds, and the CI job is retried once. Calls are spaced 300 ms apart to stay under the public RPC rate limit.
 
@@ -22,7 +22,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 ## Catalog
 
 - `initialize` reports the server name `flare-mcp`.
-- `tools/list` succeeds. Every tool has `readOnlyHint: true`, an object `inputSchema`, and no `execute` property. The listed names match the table below exactly, so a new tool fails until it has a row in the script's `steps` table. Transaction builders are called and must return a prepared transaction.
+- `tools/list` succeeds. Every tool has `readOnlyHint: true`, an object `inputSchema`, an object `outputSchema`, and no `execute` property. The listed names match the table below exactly, so a new tool fails until it has a row in the script's `steps` table. Transaction builders are called and must return a prepared transaction.
 - Resources include `networks://index`, `contracts://flare`, `feeds://flare`, `fdc://attestation-types`, `proposals://index`, and `fdc://attestation-types/Web2Json`. `networks://index` and `fdc://attestation-types/Web2Json` are read and parsed as JSON.
 - Prompts include `mint-fxrp`, `redeem-fxrp`, `fdc-attest-web2json`, `delegate-and-claim`, and `choose-validator`. `mint-fxrp` returns messages.
 
@@ -30,7 +30,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 
 | Tool | Check |
 |---|---|
-| `network_get_info` | Flare is chain id 14, native currency `FLR`, and not a testnet |
+| `network_get_info` | `networks` has Flare with chain id 14, native currency `FLR`, and not a testnet |
 | `registry_list_contracts` | Registry address is `FLARE_CONTRACT_REGISTRY`, and there is an `AssetManagerFXRP` row |
 | `registry_get_contract_address` | `WNat` resolves on Flare. `AssetManagerFXRP` is the address from the registry list |
 | `chain_get_status` | Returns the latest block number |
@@ -56,7 +56,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `fassets_get_core_vault_info` | Core Vault underlying address is the mint payment destination |
 | `fassets_get_balance` | Returns the registry address balance. Zero is a success |
 | `fassets_get_redemption_request` | Reads a recent request id, or the fixture id. Skipped when neither exists |
-| `fdc_lookup_attestation_type` | Returns without error |
+| `fdc_lookup_attestation_type` | `attestationTypes` lists `Web2Json` |
 | `fdc_get_round_status` | Returns without error |
 | `fdc_prepare_request` | AddressValidity for an XRPL address returns an `abiEncodedRequest` |
 | `fdc_prepare_evm_transaction` | That transaction hash returns an `abiEncodedRequest` with the default one confirmation |
@@ -140,3 +140,27 @@ Each of these must return a tool error:
 | `fcc_get_info` with `network: "flare"` | `FCC is not deployed on flare` |
 
 HTTP, after the stdio pass: `GET /` and `GET /mcp` without `Accept: text/html` are 405, `GET /` with `Accept: text/html` is 200 HTML and includes `https://mcp.flare.network`, `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
+
+## Protocol negotiation
+
+A 2026-era client (`versionNegotiation: { mode: "auto" }`) connects once over HTTP and once over stdio. Over HTTP a recording `fetch` logs each request's JSON-RPC method and its `Mcp-Method`, `Mcp-Name` and `MCP-Protocol-Version` headers. In both cases the client first probes with `server/discover` (`Mcp-Method: server/discover`, version `2026-07-28`), then lists tools and calls `ftso_feed_id`, which must return `BTC/USD` in `structuredContent`.
+
+The client must negotiate `2026-07-28`, and `server/discover` must offer it. No `initialize` is sent. Over HTTP every request carries `Mcp-Method` equal to its method and version `2026-07-28`, and `tools/call` carries `Mcp-Name`. `server/discover` and `tools/list` are `cacheScope: "public"` with a positive `ttlMs`; `resources/read` of `networks://index` stays `private` with `ttlMs: 0`, because resources are live data.
+
+The main stdio client and the existing HTTP check are plain 2025 clients, so 2025-era clients stay covered.
+
+## Tool instrumentation
+
+`pnpm run test:unit` runs [`scripts/metrics.test.mjs`](scripts/metrics.test.mjs) against `dist/` (build first). It registers in-memory OpenTelemetry trace and metric providers, defines test tools with `defineTool`, and checks:
+
+- A successful call returns `structuredContent` and a `tools/call <name>` span with the tool name, network, request id and arguments, and no `error.type`.
+- A thrown error keeps its class name in `error.type` on the span and the duration histogram, records an exception event, and comes back as a tool error.
+- A result that breaks its `outputSchema` is recorded as `ZodError`.
+- An unknown network is labelled `default`, and a missing request id is left off the span.
+- `mcp.sessions` keeps at most 50 client names; the rest are counted as `other`.
+- A tool span takes `mcp.protocol.version` from the 2026 `_meta` envelope.
+- `describeRequest` reads the method, protocol version and client from the 2026 envelope, or from `initialize` and the `MCP-Protocol-Version` header (2025). Unknown versions become `other`, and names are cut to 100 characters.
+- Every method except `tools/call` and notifications records `mcp.server.operation.duration` with `mcp.protocol.version`; an unknown method is `other`, and an HTTP status of 400 or more is the `error.type`.
+- Over HTTP, in process, a 2026 client and a 2025 client each list tools and call one: the tool span has the right protocol version, the request log names the client and version, the connection is counted in `mcp.sessions`, and `tools/list` has a duration.
+
+It needs no network access: `ftso_feed_id` encodes a feed id offline.

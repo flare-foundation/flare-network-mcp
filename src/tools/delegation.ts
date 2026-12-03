@@ -8,23 +8,27 @@ import {
   iRewardManagerAbi,
   iVoterRegistryAbi,
   iWNatDelegationFeeAbi,
-} from "../abis.js";
-import { getAccount, getPublicClient } from "../clients.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
-import { amount, bipsToPercent, handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { CLAIM_TYPES, DELEGATION_MODES, formatNodeId, getProviderNames, MAX_DELEGATES, MULTICALL3 } from "../staking.js";
-import { writeContract } from "../tx.js";
+} from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { amount, bipsToPercent } from "../core/format.js";
+import { getContractAddress } from "../core/registry.js";
+import { CLAIM_TYPES, DELEGATION_MODES, formatNodeId, getProviderNames, MAX_DELEGATES, MULTICALL3 } from "../protocols/staking.js";
+import { writeContract } from "../core/tx.js";
 import {
   addressParam,
+  amountOut,
   fromParam,
+  networkOut,
   networkParam,
   optionalAddressParam,
+  preparedTxOut,
   readAnnotations,
   txAnnotations,
   uintParam,
   unsignedTxSentence,
 } from "./common.js";
+import { defineTool } from "./define.js";
 import { wNatContext } from "./wnat.js";
 
 const percentToBips = (percent: string) => {
@@ -162,8 +166,36 @@ const delegationsParam = z
   .max(MAX_DELEGATES)
   .describe(`Up to ${MAX_DELEGATES} providers. Replaces all current delegations; percentages must sum to at most 100.`);
 
+const rewardEpochOut = z.object({
+  rewardEpochId: z.number(),
+  durationSeconds: z.number(),
+  startedAt: z.string(),
+  endsAt: z.string(),
+});
+
+const delegateOut = z.object({
+  name: z.string().nullable().describe("Provider name from the community list (not on-chain)"),
+  voter: z.string().nullable().describe("Voter address, or null when the address is not a registered FTSO data provider"),
+  registeredThisEpoch: z.boolean(),
+  fee: z.string().nullable().describe("Current delegation fee, e.g. 15%"),
+});
+
+const stakesOut = z.object({
+  pChainStakeMirror: z.string(),
+  stakes: z.array(
+    z.object({
+      nodeId: z.string(),
+      nodeIdHex: z.string(),
+      amount: amountOut,
+      voter: z.string().nullable().describe("FTSO data provider voter behind the node"),
+    }),
+  ),
+  total: amountOut,
+});
+
 export function registerDelegationTools(server: McpServer) {
-  server.registerTool(
+  defineTool(
+    server,
     "delegation_list_providers",
     {
       title: "Delegation: list FTSO data providers",
@@ -176,9 +208,32 @@ export function registerDelegationTools(server: McpServer) {
         search: z.string().optional().describe("Case-insensitive filter on name, voter or delegation address"),
         limit: z.number().int().min(1).max(200).optional().describe("Max providers to return (default 100)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        rewardEpochId: z.string(),
+        currentRewardEpoch: rewardEpochOut,
+        registeredVoters: z.number(),
+        totalWNatVotePower: amountOut,
+        returned: z.number(),
+        providers: z
+          .array(
+            z.object({
+              name: z.string().nullable(),
+              url: z.string().optional(),
+              voter: z.string(),
+              delegationAddress: z.string().describe("Pass this to delegation_build_delegate"),
+              fee: z.string(),
+              votePower: amountOut,
+              votePowerShare: z.string().nullable(),
+              nodes: z.number(),
+            }),
+          )
+          .describe("Largest vote power first"),
+        note: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, rewardEpochId, search, limit = 100 }) => {
+    async ({ network, rewardEpochId, search, limit = 100 }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const epoch = await currentRewardEpoch(cfg.name);
@@ -260,10 +315,11 @@ export function registerDelegationTools(server: McpServer) {
         providers: providers.slice(0, limit).map(({ _vp, ...p }) => p),
         note: "Rewards also depend on each provider's performance and any vote power cap; the fee is taken from rewards earned with your delegation.",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "delegation_get_status",
     {
       title: "Delegation: account status",
@@ -271,9 +327,23 @@ export function registerDelegationTools(server: McpServer) {
         "An account's WNat balance, vote power, current FTSO delegations (provider, percentage, delegated vote power, fee, registered this epoch) " +
         "and P-chain stakes mirrored to the C-chain (PChainStakeMirror).",
       inputSchema: z.object({ network: networkParam, address: addressParam("Account address") }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string(),
+        wNat: z.string(),
+        wrappedBalance: amountOut,
+        votePower: amountOut,
+        undelegatedVotePower: amountOut,
+        delegationMode: z.string(),
+        delegatedPercent: z.string(),
+        delegations: z.array(delegateOut.extend({ to: z.string(), percent: z.string(), votePower: amountOut })),
+        pChainStakes: z.union([stakesOut, z.string()]).describe("Mirrored P-chain stakes, or a note when the mirror is not deployed"),
+        currentRewardEpoch: rewardEpochOut,
+        hint: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, address }) => {
+    async ({ network, address }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const { wnat, symbol, address: wnatAddress } = await wNatContext(cfg.name);
@@ -312,10 +382,11 @@ export function registerDelegationTools(server: McpServer) {
           ? { hint: "Wrapped balance is not delegated: delegation_build_delegate earns FTSO rewards." }
           : {}),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "delegation_build_delegate",
     {
       title: "Build delegation transaction",
@@ -323,9 +394,10 @@ export function registerDelegationTools(server: McpServer) {
         `Delegate WNat vote power to up to ${MAX_DELEGATES} FTSO data providers with WNat.batchDelegate, replacing all existing delegations. ` +
         `Tokens stay in your wallet; delegation takes effect from the next reward epoch's vote power block. ${unsignedTxSentence}`,
       inputSchema: z.object({ network: networkParam, delegations: delegationsParam, from: fromParam }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, delegations, from }) => {
+    async ({ network, delegations, from }) => {
       const cfg = getNetworkConfig(network);
       const { address, wnat, symbol } = await wNatContext(cfg.name);
       const tos = delegations.map((d) => getAddress(d.to));
@@ -338,12 +410,11 @@ export function registerDelegationTools(server: McpServer) {
 
       const epoch = await currentRewardEpoch(cfg.name);
       const providers = await Promise.all(tos.map((to) => describeDelegate(cfg.name, to, epoch.rewardEpochId)));
-      const sender = getAccount()?.address ?? from;
       const client = getPublicClient(cfg.name);
-      const [current, balance] = sender
+      const [current, balance] = from
         ? await Promise.all([
-            client.readContract({ ...wnat, functionName: "delegatesOf", args: [sender] }),
-            client.readContract({ ...wnat, functionName: "balanceOf", args: [sender] }),
+            client.readContract({ ...wnat, functionName: "delegatesOf", args: [from] }),
+            client.readContract({ ...wnat, functionName: "balanceOf", args: [from] }),
           ])
         : [undefined, undefined];
       const warnings = [
@@ -371,23 +442,24 @@ export function registerDelegationTools(server: McpServer) {
           ...(warnings.length ? { warnings } : {}),
         },
       });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "delegation_build_undelegate_all",
     {
       title: "Build undelegate transaction",
       description: `Remove every FTSO delegation of the sender with WNat.undelegateAll(). ${unsignedTxSentence}`,
       inputSchema: z.object({ network: networkParam, from: fromParam }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, from }) => {
+    async ({ network, from }) => {
       const cfg = getNetworkConfig(network);
       const { address, wnat } = await wNatContext(cfg.name);
-      const sender = getAccount()?.address ?? from;
-      const current = sender
-        ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "delegatesOf", args: [sender] })
+      const current = from
+        ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "delegatesOf", args: [from] })
         : undefined;
       return writeContract({
         network: cfg.name,
@@ -398,10 +470,11 @@ export function registerDelegationTools(server: McpServer) {
         from,
         summary: current ? { removes: current[0].map((to, i) => ({ to, percent: bipsToPercent(current[1][i]) })) } : undefined,
       });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "rewards_get_state",
     {
       title: "Rewards: unclaimed delegation and staking rewards",
@@ -409,9 +482,32 @@ export function registerDelegationTools(server: McpServer) {
         "Unclaimed rewards of an address in the RewardManager, per reward epoch and claim type (WNAT = FTSO delegation, MIRROR = P-chain staking, FEE = provider fee, DIRECT, CCHAIN), " +
         "with whether each weight-based claim is initialised (claimable without Merkle proofs). Rewards expire after about 25 reward epochs.",
       inputSchema: z.object({ network: networkParam, address: addressParam("Reward owner address") }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string(),
+        rewardManager: z.string(),
+        currentRewardEpoch: rewardEpochOut,
+        nextClaimableRewardEpochId: z.string(),
+        totalUnclaimed: amountOut,
+        epochs: z.array(
+          z.object({
+            rewardEpochId: z.number(),
+            total: amountOut,
+            claims: z.array(
+              z.object({
+                claimType: z.union([z.string(), z.number()]).describe("DIRECT, FEE, WNAT, MIRROR or CCHAIN"),
+                beneficiary: z.string(),
+                amount: amountOut,
+                initialised: z.boolean().describe("Claimable without Merkle proofs"),
+              }),
+            ),
+          }),
+        ),
+        note: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, address }) => {
+    async ({ network, address }) => {
       const cfg = getNetworkConfig(network);
       const native = cfg.chain.nativeCurrency.symbol;
       const [{ rewardManager, nextClaimable, epochs }, epoch] = await Promise.all([
@@ -438,10 +534,11 @@ export function registerDelegationTools(server: McpServer) {
             }
           : {}),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "rewards_build_claim",
     {
       title: "Build reward-claim transaction",
@@ -456,12 +553,13 @@ export function registerDelegationTools(server: McpServer) {
         wrap: z.boolean().optional().describe("Receive the rewards as WNat (default false: native)"),
         from: fromParam,
       }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, rewardOwner, recipient, rewardEpochId, wrap = false, from }) => {
+    async ({ network, rewardOwner, recipient, rewardEpochId, wrap = false, from }) => {
       const cfg = getNetworkConfig(network);
       const native = cfg.chain.nativeCurrency.symbol;
-      const owner = rewardOwner ?? getAccount()?.address ?? from;
+      const owner = rewardOwner ?? from;
       if (!owner) throw new Error("Pass rewardOwner (or from) so the claimable rewards can be read.");
       const { rewardManager, epochs } = await readRewardStates(cfg.name, owner);
       if (!epochs.length) throw new Error(`${owner} has no unclaimed rewards on ${cfg.name}.`);
@@ -489,10 +587,11 @@ export function registerDelegationTools(server: McpServer) {
             : {}),
         },
       });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    server,
     "staking_get_stakes",
     {
       title: "Staking: P-chain stakes",
@@ -503,14 +602,15 @@ export function registerDelegationTools(server: McpServer) {
         network: networkParam,
         address: addressParam("C-chain address derived from the same key as the P-chain staking address"),
       }),
+      outputSchema: stakesOut.extend({ network: networkOut, address: z.string() }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, address }) => {
+    async ({ network, address }) => {
       const cfg = getNetworkConfig(network);
       const stakes = await readStakes(cfg.name, address);
       if (!stakes)
         throw new Error(`PChainStakeMirror is not registered on ${cfg.name}; P-chain staking is available on flare and coston2.`);
       return { network: cfg.name, address, ...stakes, total: amount(stakes.total, 18, cfg.chain.nativeCurrency.symbol) };
-    }),
+    },
   );
 }
