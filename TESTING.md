@@ -4,7 +4,7 @@
 
 Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. So does a successful call whose `structuredContent` is missing or lacks a field the JSON text has: that field is missing from the tool's `outputSchema`. A rejected call must fail, and its error text must contain the phrase in the table. No tool accepts `execute`. Build first: `pnpm run build`.
 
-Each tool is one test. The run prints a pass or fail line per tool and writes `junit.xml`, which GitLab shows on the merge request. A call that fails with a rate limit, timeout, or 5xx from a live service is retried after 10 and then 30 seconds, and the CI job is retried once. Calls are spaced 300 ms apart to stay under the public RPC rate limit.
+Each tool is one test. The run prints a pass or fail line per tool and writes `junit.xml`, which GitLab shows on the merge request. A call that fails with a rate limit, timeout, or 5xx from a live service is retried after 10 and then 30 seconds. Calls are spaced 300 ms apart to stay under the public RPC rate limit.
 
 ## Live data and fixtures
 

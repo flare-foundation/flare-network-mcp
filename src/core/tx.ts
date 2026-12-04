@@ -1,11 +1,4 @@
-import {
-  encodeFunctionData,
-  formatEther,
-  type Abi,
-  type Address,
-  type ContractFunctionArgs,
-  type ContractFunctionName,
-} from "viem";
+import { encodeFunctionData, formatEther, type Abi, type Address, type ContractFunctionArgs, type ContractFunctionName } from "viem";
 import { getPublicClient } from "./clients.js";
 import { getNetworkConfig, type NetworkName } from "./config.js";
 import { describeError } from "./format.js";

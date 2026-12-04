@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/server";
 import { DEFAULT_NETWORK } from "../core/config.js";
 import type { ToolList } from "../tools/define.js";
@@ -46,10 +47,13 @@ for (const define of [
   define(tools);
 }
 
+/** Reported as serverInfo.version. The release commit bumps package.json with the chart. */
+const { version } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as { version: string };
+
 /** A fully configured MCP server. HTTP mode creates one per request (stateless). The server is read-only. */
 export function createServer(): McpServer {
   const server = new McpServer(
-    { name: "flare-mcp", title: "Flare Network", version: "0.1.0" },
+    { name: "flare-mcp", title: "Flare Network", version },
     {
       cacheHints: {
         "tools/list": STATIC,

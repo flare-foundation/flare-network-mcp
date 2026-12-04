@@ -42,7 +42,7 @@ pnpm run lint:check    # oxlint
 pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs)) covers `defineTool`, metrics and `fetchJson`; build first. CI does not run `lint:check` or `format:check` yet (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml` limits the lint job to typecheck). `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs)) covers `defineTool`, metrics and `fetchJson`; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -149,7 +149,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 ## Documentation
 
-- `README.md` is for operators: what the server is, how to run it, and the tool catalog. Keep the Flare logo, the short description, and the Overview section at the top.
+- `README.md` is for users and operators: what the server is, how to connect a client, how to run it, and the tool catalog. Keep the Flare logo, the short description, and the Overview section at the top.
 - When a tool's behavior changes, update its README row in the same change. The catalog is the contract clients are told about.
 - Search the Flare Developer Hub (`docs_search`, then `docs_fetch` on the section it returns) before describing a protocol flow from memory. Prefer the hub over invented addresses or deprecated State Connector terminology.
 

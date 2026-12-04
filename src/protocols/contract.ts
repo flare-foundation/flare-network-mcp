@@ -183,4 +183,3 @@ export async function resolveAbi(network: NetworkName, address: Address, code: H
   }
   return { abi: matched, source: "not verified: functions matched from bytecode selectors against Flare periphery and ERC ABIs", origins };
 }
-

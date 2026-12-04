@@ -5,8 +5,10 @@ default:
     expire_in: 3 days
 
 variables:
-  # The pnpm lint job otherwise runs lint:check and format:check.
-  LINT_PNPM_COMMANDS: pnpm typecheck
+  LINT_PNPM_COMMANDS: |
+    pnpm typecheck
+    pnpm lint:check
+    pnpm format:check
   LINT_PNPM_TAGS: flarenetwork-md
   DOCKER_BUILD_TAGS: flarenetwork-md
 

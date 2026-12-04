@@ -8,37 +8,141 @@
   <a href=".env.example">Configuration</a>
   ·
   <a href="https://dev.flare.network/">Developer Hub</a>
+  <h1>Flare Network MCP</h1>
+  <p>Try it out at <a href="https://mcp.flare.network"><b>mcp.flare.network</b></a>.</p>
+  <p>
+    The official MCP server for the <a href="https://flare.network">Flare network</a>. Connect your AI client (Claude, Cursor, Codex, or any MCP client) and ask about Flare in plain language. It covers FAssets, FDC, FTSO, FCC, Smart Accounts, delegation and rewards, P-chain validators, and governance proposals, and it searches the <a href="https://dev.flare.network/">Flare Developer Hub</a>.
+  </p>
 </div>
 
-# Flare Network MCP
-
-MCP server for the [Flare network](https://flare.network). It resolves protocol contracts from the `FlareContractRegistry` and exposes tools, [resources](#resources), and guided [prompts](#prompts) for FAssets, FDC, FTSO, FCC, Smart Accounts, delegation and rewards, P-chain validators, governance proposals, and the [Flare Developer Hub](https://dev.flare.network/).
-
-Run it locally over stdio, or as a Streamable HTTP server for remote clients.
-
 ## Overview
-
-The server is for people connecting an AI client (Claude Code, Claude Desktop, Cursor, or anything that speaks MCP) to Flare, and for operators running that server.
-
-It covers:
 
 - **FAssets (FXRP):** Core Vault minting, minting tags, agents, redemption, and the FDC proofs that finalize them.
 - **FDC, FTSO, and FCC:** attestations, price feeds, and TEE extensions.
 - **Smart Accounts:** XRPL users acting on Flare without holding FLR.
-- **Delegation, rewards, and staking reads:** wrapped native token, FTSO providers, reward claims, and mirrored P-chain stakes.
+- **Delegation, rewards, and staking:** wrapped native token, FTSO providers, reward claims, and mirrored P-chain stakes.
 - **Chain and contracts:** status, blocks, transactions, logs, and read-only contract calls.
-- **Reference data:** governance proposals (FIP, SIP, STP) and Developer Hub search.
-
-Invariants:
-
-- Contract addresses come from the FlareContractRegistry (`0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019`) at runtime.
-- ABIs come from [`@flarenetwork/flare-wagmi-periphery-package`](https://www.npmjs.com/package/@flarenetwork/flare-wagmi-periphery-package), with FAssets custom errors added so reverts decode to names like `InvalidRequestId()`.
-- Networks: `flare` (default, mainnet), `coston2`, `songbird`, `coston`. FCC tools use Coston2, Coston, or Songbird, because FCC is not registered on Flare mainnet yet.
-- Transaction builders return an unsigned transaction and a simulation. The server is read-only on every transport and never signs or broadcasts. See [Transaction builders](#transaction-builders).
-
-Agent and contributor conventions live in [AGENTS.md](AGENTS.md). Every setting is listed in [`.env.example`](.env.example).
+- **Governance and docs:** governance proposals (FIP, SIP, STP) and Developer Hub search.
+- **[Transaction builders](#transaction-builders):** unsigned transactions with a simulation, for you to sign in your own wallet.
+- **[Resources](#resources):** networks, contract addresses, FTSO feeds, FDC attestation types, and governance proposals.
+- **[Prompts](#prompts) and [skills](#skills):** mint and redeem FXRP, delegate and claim rewards, choose a validator, and Web2Json attestations.
+- **Networks:** `flare` (mainnet, default), `coston2`, `songbird`, and `coston`.
+- **Transports:** stdio for local clients and Streamable HTTP for remote ones.
 
 ## Getting started
+
+Connect your client to the hosted server at `https://mcp.flare.network`.
+
+### Claude Code
+
+```bash
+claude mcp add --transport http flare https://mcp.flare.network
+```
+
+### Codex
+
+```bash
+codex mcp add flare --url https://mcp.flare.network
+```
+
+To load only some tools, list them in `enabled_tools` in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.flare]
+url = "https://mcp.flare.network"
+enabled_tools = ["ftso_get_feeds", "ftso_list_feeds", "ftso_lookup_feed"]
+```
+
+### Cursor
+
+In `~/.cursor/mcp.json`, or `.cursor/mcp.json` for one project:
+
+```json
+{
+  "mcpServers": {
+    "flare": { "url": "https://mcp.flare.network" }
+  }
+}
+```
+
+### Antigravity
+
+The same JSON as Cursor, in `~/.gemini/config/mcp_config.json`.
+
+### Claude Desktop
+
+Claude Desktop launches local commands from its config file, so it reaches a remote server through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge (requires Node.js):
+
+```json
+{
+  "mcpServers": {
+    "flare": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.flare.network"]
+    }
+  }
+}
+```
+
+### Claude Agent SDK
+
+MCP tools need an allow rule. Without `allowedTools`, the model sees the tools but every call is denied. The prefix is `mcp__<key in mcpServers>__`:
+
+```ts
+import { query } from "@anthropic-ai/claude-agent-sdk";
+
+for await (const message of query({
+  prompt: "What is the FLR/USD price?",
+  options: {
+    mcpServers: { flare: { type: "http", url: "https://mcp.flare.network" } },
+    allowedTools: ["mcp__flare__*"],
+  },
+})) {
+  if (message.type === "result" && message.subtype === "success") console.log(message.result);
+}
+```
+
+In Python, pass the same values as `mcp_servers` and `allowed_tools` to `ClaudeAgentOptions`.
+
+### Claude Messages API
+
+MCP connector, beta header `mcp-client-2025-11-20`:
+
+```json
+{
+  "mcp_servers": [{ "type": "url", "url": "https://mcp.flare.network", "name": "flare" }],
+  "tools": [{ "type": "mcp_toolset", "mcp_server_name": "flare" }]
+}
+```
+
+The connector supports tool calls only: the model does not get the prompts, resources or skills, and the connector docs do not say it passes the server instructions. Tool descriptions name the next tool in each workflow, so the steps still reach the model.
+
+### OpenAI Responses API
+
+It asks for approval before every MCP call by default. This server is read-only (transaction builders return unsigned transactions), so `require_approval: "never"` is safe. `defer_loading` with the `tool_search` tool (`gpt-5.4` and later) loads tool definitions only when the model needs them, instead of all of them up front:
+
+```json
+{
+  "tools": [
+    {
+      "type": "mcp",
+      "server_label": "flare",
+      "server_url": "https://mcp.flare.network",
+      "require_approval": "never",
+      "defer_loading": true
+    },
+    { "type": "tool_search" }
+  ]
+}
+```
+
+### Loading fewer tools
+
+For clients that cap how many tools they load, use one tool group per connection. Every tool name starts with its area (`fassets_`, `fdc_`, `ftso_`, `sa_`, `delegation_`, …), so allowlist one area in the client: `allowed_tools` in the OpenAI `mcp` tool, `enabled_tools` in Codex, or in the Messages API `"default_config": { "enabled": false }` plus `"configs": { "<tool>": { "enabled": true } }` on the `mcp_toolset`. In the Agent SDK, `allowedTools: ["mcp__flare__ftso_*"]` limits which calls are allowed, but the other tools stay visible. The server always serves every tool.
+
+## Run it yourself
+
+### From source
 
 Node.js 20 or newer.
 
@@ -47,7 +151,7 @@ pnpm install
 pnpm run build
 ```
 
-### Claude Code
+#### Claude Code (stdio)
 
 The included [`.mcp.json`](.mcp.json) registers the server for this project and runs the TypeScript source directly (`node --import tsx src/index.ts`), so a build is unnecessary for local development. To add the built server to another project:
 
@@ -55,13 +159,49 @@ The included [`.mcp.json`](.mcp.json) registers the server for this project and 
 claude mcp add flare -e NETWORK=flare -- node /absolute/path/to/mcp/dist/index.js
 ```
 
-### Claude Desktop and other local clients
+#### Claude Desktop and other stdio clients
 
 ```json
 { "mcpServers": { "flare": { "command": "node", "args": ["/absolute/path/to/mcp/dist/index.js"] } } }
 ```
 
-Claude Desktop's config file is `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS and `%APPDATA%\Claude\claude_desktop_config.json` on Windows. Restart Claude Desktop after editing it. To connect Claude Desktop to a remote HTTP server, see [Connect a client](#connect-a-client).
+Claude Desktop's config file is `~/Library/Application Support/Claude/claude_desktop_config.json` on macOS and `%APPDATA%\Claude\claude_desktop_config.json` on Windows. Restart Claude Desktop after editing it. To connect Claude Desktop to a remote HTTP server, see [Claude Desktop](#claude-desktop).
+
+#### Cursor (dev server)
+
+[`.cursor/mcp.json`](.cursor/mcp.json) connects to a dev server at `http://127.0.0.1:3000/mcp` (`pnpm run dev:http`). Cursor caches the tool list, so after changing tools restart the dev server, run **Developer: Reload Window**, and start a new chat.
+
+### HTTP server
+
+```bash
+pnpm run build
+HOST=0.0.0.0 PORT=3000 pnpm run start:http
+```
+
+The same build serves MCP over stateless Streamable HTTP at `POST /mcp`. `POST /` is the same endpoint, so a bare host URL such as `https://mcp.flare.network` works. `GET /health` returns 200 when the process is up. A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`. Mainnet (`flare`) is the default network.
+
+It speaks MCP 2026-07-28 and the 2025-era versions (2025-11-25 and older), and clients pick one automatically. A 2025-era request over HTTP gets a one-event `text/event-stream` reply instead of plain JSON.
+
+Connect with the configs in [Getting started](#getting-started), using your server's URL instead of `https://mcp.flare.network`.
+
+Security defaults:
+
+- Binds to `127.0.0.1` unless `HOST` is set. The Docker image sets `HOST=0.0.0.0`. Callers are not authenticated.
+- The server is read-only on stdio and HTTP. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
+- Put TLS in front (reverse proxy or load balancer). Optionally set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` for DNS-rebinding protection.
+
+### Docker
+
+```bash
+docker build -t flare-mcp .
+docker run -d -p 3000:3000 flare-mcp
+```
+
+The server listens on `http://localhost:3000/mcp`. Pass settings with `-e`, for example `-e NETWORK=coston2`. Connect a client with the URL:
+
+```bash
+claude mcp add --transport http flare-local http://localhost:3000/mcp
+```
 
 ### Testing with MCP Inspector
 
@@ -73,12 +213,10 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 | `pnpm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
 | `pnpm run test:e2e` | Headless read-only checks against `node dist/index.js`, no Inspector needed. Build first |
 
-Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, `pnpm run test:unit`, and `pnpm run test:e2e`. The call list is in [TESTING.md](TESTING.md).
-
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
 ```bash
-pnpm dlx @modelcontextprotocol/inspector -e NETWORK=coston2 node --import tsx src/index.ts
+pnpm dlx @modelcontextprotocol/inspector@1.0.7 -e NETWORK=coston2 node --import tsx src/index.ts
 ```
 
 You can also edit environment variables in the Inspector sidebar, then reconnect.
@@ -86,28 +224,6 @@ You can also edit environment variables in the Inspector sidebar, then reconnect
 If you fill in the connection form yourself, set **Transport** to `STDIO`, **Command** to `node`, and **Arguments** to `--import tsx src/index.ts` or `dist/index.js`.
 
 `dist/` contains compiled `.js` files. `node dist/index.ts` fails with `Cannot find module …/dist/index.ts`. Use `dist/index.js` for the build, or `src/index.ts` with tsx for the source.
-
-### Cursor
-
-[`.cursor/mcp.json`](.cursor/mcp.json) points at a running HTTP server. After adding or changing tools, rebuild and restart so the client picks up the new list:
-
-1. `pnpm run build` when the client runs `dist/index.js` (source mode with `node --import tsx src/index.ts`, as in `.mcp.json`, does not need a build).
-2. Restart the MCP server (Settings → MCP → restart), or **Developer: Reload Window**.
-3. Start a new Agent chat. An open chat keeps the old tool list.
-
-If tools are still missing, Cursor may be holding a stale tool snapshot:
-
-1. Change `.cursor/mcp.json` so the config hash changes (absolute path, or run source with `node --import tsx …/src/index.ts` like `.mcp.json`).
-2. **Developer: Reload Window**.
-3. Confirm in Settings → MCP that the server lists the new tools.
-
-Still stuck: delete the project MCP cache folder and reload the window:
-
-```bash
-rm -rf ~/.cursor/projects/Users-<you>-Documents-flare-mcp/mcps/project-0-mcp-flare
-```
-
-The path is under `~/.cursor/projects/`. The folder name matches the workspace.
 
 ## Configuration
 
@@ -126,132 +242,6 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
 
-## HTTP server
-
-The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
-
-### Protocol versions
-
-Both transports speak two MCP protocol versions:
-
-- **2026-07-28.** A client that negotiates it (`versionNegotiation: { mode: "auto" }` in the TypeScript SDK) starts with `server/discover`, sends no `initialize`, and puts `Mcp-Method` (and `Mcp-Name` for `tools/call` and `resources/read`) on every HTTP request. Replies are JSON. `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `server/discover` are marked `cacheScope: "public"` for an hour; `resources/read` is not cached.
-- **2025-era (2025-11-25 and older).** Clients that send `initialize` work as before, without sessions. Over HTTP the reply to each request is a one-event `text/event-stream` instead of plain JSON; MCP clients read both.
-
-The server answers whichever version a client speaks, so nothing needs configuring.
-
-A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). `POST /` is the same MCP endpoint as `POST /mcp`. Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`.
-
-```bash
-pnpm run build
-HOST=0.0.0.0 PORT=3000 pnpm run start:http
-```
-
-Docker:
-
-```bash
-docker build -t flare-mcp .
-docker run -d -p 3000:3000 flare-mcp
-```
-
-### Connect a client
-
-Claude Code:
-
-```bash
-claude mcp add --transport http flare https://mcp.example.com/mcp
-```
-
-Cursor and other clients that speak Streamable HTTP (`.cursor/mcp.json`, `.mcp.json`):
-
-```json
-{
-  "mcpServers": {
-    "flare": {
-      "type": "http",
-      "url": "https://mcp.example.com/mcp"
-    }
-  }
-}
-```
-
-Claude Desktop launches local commands from its config file, so it reaches a remote server through the [`mcp-remote`](https://www.npmjs.com/package/mcp-remote) bridge (requires Node.js):
-
-```json
-{
-  "mcpServers": {
-    "flare": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.example.com/mcp"]
-    }
-  }
-}
-```
-
-Security defaults:
-
-- Binds to `127.0.0.1` unless `HOST` is set. The Docker image sets `HOST=0.0.0.0`. Callers are not authenticated.
-- The server is read-only on stdio and HTTP, including the deployment Nook uses. Transaction builders return an unsigned transaction. Nothing is signed or broadcast.
-- Put TLS in front (reverse proxy or load balancer). Optionally set `MCP_ALLOWED_HOSTS` and `MCP_ALLOWED_ORIGINS` for DNS-rebinding protection.
-
-### Test the staging deployment
-
-Staging runs at `https://mcp.flare.rocks/mcp`, internal only. A Cloud Armor policy on the load balancer answers `403` to every request, `/health` included, unless it carries a valid API key in the `x-apikey` header (or the `x-apikey` query parameter).
-
-Keep the key in an environment variable, then register the server with Claude Code for your user, so the key stays out of any repo:
-
-```bash
-export FLARE_MCP_API_KEY=<key>
-claude mcp add --scope user --transport http flare-staging https://mcp.flare.rocks/mcp --header "x-apikey: $FLARE_MCP_API_KEY"
-```
-
-A shared `.mcp.json` can reference the variable instead of the key, and Claude Code expands it at startup:
-
-```json
-{
-  "mcpServers": {
-    "flare-staging": {
-      "type": "http",
-      "url": "https://mcp.flare.rocks/mcp",
-      "headers": { "x-apikey": "${FLARE_MCP_API_KEY}" }
-    }
-  }
-}
-```
-
-Claude Desktop goes through `mcp-remote`, which passes the header on (no space after the colon, as `mcp-remote` documents):
-
-```json
-{
-  "mcpServers": {
-    "flare-staging": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.flare.rocks/mcp", "--header", "x-apikey:${FLARE_MCP_API_KEY}"],
-      "env": { "FLARE_MCP_API_KEY": "<key>" }
-    }
-  }
-}
-```
-
-Check the connection, then try it in a session (for example, ask for the current Flare chain status):
-
-```bash
-claude mcp list
-```
-
-`flare-staging` should show `Connected`. If it does not, test the key against the load balancer directly:
-
-```bash
-curl -s -o /dev/null -w '%{http_code}\n' -H "x-apikey: $FLARE_MCP_API_KEY" https://mcp.flare.rocks/health
-```
-
-- `200`: the key works, so the problem is in the client registration. Remove the server and add it again.
-- `403`: Cloud Armor rejected the key. It is not in the whitelist, or it was added in the last few minutes and the policy has not propagated yet.
-
-Notes:
-
-- The key does not expire. It changes only when the infra team rotates the whitelist; then run `claude mcp remove flare-staging` and add it again with the new key.
-- `kubectl port-forward` does not work with an MCP client: the server only accepts requests whose `Host` header is `mcp.flare.rocks`.
-
 ## Transaction builders
 
 Tools that would change chain state build a transaction. They return the unsigned transaction (`to`, `data`, `value`), a readable summary (amounts and fees), and an `eth_call` simulation. Pass `from` to simulate as a wallet. Sign and send the transaction in your own wallet. The server does not sign or broadcast.
@@ -260,11 +250,13 @@ Tools that would change chain state build a transaction. They return the unsigne
 
 Tool names follow `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
 
+Contract addresses come from the FlareContractRegistry (`0xaD67FE66660Fb8dFE9d6b1b4240d8650e30F6019`) at runtime. ABIs come from [`@flarenetwork/flare-wagmi-periphery-package`](https://www.npmjs.com/package/@flarenetwork/flare-wagmi-periphery-package), plus the FAssets custom errors, so reverts decode to names like `InvalidRequestId()`.
+
 Every tool declares an `outputSchema` and returns its result twice: as JSON text, and as `structuredContent` that matches the schema. Integers that can exceed 2^53 (amounts in base units, block numbers, ids) are decimal strings. The top level is always an object: `network_get_info` returns `{ networks: [...] }`, and `fdc_lookup_attestation_type` without a type returns `{ attestationTypes: [...] }`.
 
 ### Renamed tools
 
-Some tools were renamed to this scheme. The old names are removed: a call to one fails with `Tool … not found`. Update saved prompts and restart clients that hold a stale tool list (see [Cursor](#cursor)). Use this table to find the new name.
+Some tools were renamed to this scheme. The old names are removed: a call to one fails with `Tool … not found`. Update saved prompts and restart clients that hold a stale tool list (see [Cursor (dev server)](#cursor-dev-server)). Use this table to find the new name.
 
 | Old name | New name |
 |---|---|

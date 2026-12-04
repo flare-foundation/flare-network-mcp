@@ -469,7 +469,7 @@ export function registerFAssetsReadTools(tools: ToolList) {
     {
       title: "Prepare minting payment (Core Vault)",
       description:
-        "Plan an XRPL payment to mint FAssets via the Core Vault. Give either the net FAsset amount you want to receive or the gross underlying amount you will send. Returns the Core Vault address, exact gross amount, fee split, encoded memo (or destination-tag instructions), and a rate-limit preflight. Does not send anything.",
+        "Plan an XRPL payment to mint FAssets via the Core Vault. Give either the net FAsset amount you want to receive or the gross underlying amount you will send. Returns the Core Vault address, exact gross amount, fee split, encoded memo (or destination-tag instructions), and a rate-limit preflight. Does not send anything. The user sends the payment exactly as returned, with no destination tag unless they reserved one. Then pass the XRPL transaction id to fassets_get_minting_status: an executor normally finalizes the minting; if none does, prove the payment with FDC (XRPPayment) and call fassets_build_execute_minting.",
       inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,

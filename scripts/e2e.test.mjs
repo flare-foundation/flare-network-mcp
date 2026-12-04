@@ -338,7 +338,7 @@ const steps = [
   {
     tool: "fassets_list_agents",
     args: { limit: 1 },
-    expect: { "lotSize.formatted": (v) => /FXRP$/.test(String(v)) },
+    expect: { "lotSize.formatted": (v) => String(v).endsWith("FXRP") },
     save: { agent: "agents.0.agentVault" },
   },
   { tool: "fassets_get_agent_info", args: (c) => ({ agentVault: c.agent }) },
@@ -549,6 +549,14 @@ after(() => client?.close());
 
 describe("catalog", () => {
   it("initialize reports flare-mcp", () => assert.equal(client.getServerVersion()?.name, "flare-mcp"));
+  it("serverInfo.version is the release version in package.json and Chart.yaml", () => {
+    const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const chart = readFileSync(new URL("../helm/flare-network-mcp/Chart.yaml", import.meta.url), "utf8").match(
+      /^version: "?([^"\n]+)"?$/m,
+    )?.[1];
+    assert.equal(client.getServerVersion()?.version, version);
+    assert.equal(chart, version, "bump package.json and Chart.yaml together");
+  });
 
   // Claude Code cuts server instructions after 4,096 characters.
   it("instructions fit in 4,096 characters", () => assert.ok(client.getInstructions()?.length <= 4096, "instructions are too long"));
