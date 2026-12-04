@@ -8,13 +8,12 @@
   <a href=".env.example">Configuration</a>
   ·
   <a href="https://dev.flare.network/">Developer Hub</a>
+  <h1>Flare Network MCP</h1>
+  <p>Try it out at <a href="https://mcp.flare.network"><b>mcp.flare.network</b></a>.</p>
+  <p>
+    The official MCP server for the <a href="https://flare.network">Flare network</a>. Connect your AI client (Claude, Cursor, Codex, or any MCP client) and ask about Flare in plain language. It covers FAssets, FDC, FTSO, FCC, Smart Accounts, delegation and rewards, P-chain validators, and governance proposals, and it searches the <a href="https://dev.flare.network/">Flare Developer Hub</a>.
+  </p>
 </div>
-
-# Flare Network MCP
-
-Try it out at **[mcp.flare.network](https://mcp.flare.network)**.
-
-The official MCP server for the [Flare network](https://flare.network). Connect your AI client (Claude, Cursor, Codex, or any MCP client) and ask about Flare in plain language. It covers FAssets, FDC, FTSO, FCC, Smart Accounts, delegation and rewards, P-chain validators, and governance proposals, and it searches the [Flare Developer Hub](https://dev.flare.network/).
 
 ## Overview
 
