@@ -1,6 +1,7 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
+import { trace } from "@opentelemetry/api";
 import { DEFAULT_NETWORK } from "../core/config.js";
 import { readPublicFiles } from "./home.js";
 import { describeRequest, measureRequest, recordSession, type RequestInfo } from "../core/metrics.js";
@@ -140,6 +141,8 @@ export async function startHttpServer() {
       return;
     }
     const start = performance.now();
+    // The HTTP instrumentation takes client.address from X-Forwarded-For; use the same value as the request log.
+    trace.getActiveSpan()?.setAttribute("client.address", ipForLog(clientIp(req)) ?? "unknown");
     let message: McpMessage | undefined;
     let info: RequestInfo | undefined;
     res.on("close", () => logRequest(req, res, url.pathname, start, message, info));

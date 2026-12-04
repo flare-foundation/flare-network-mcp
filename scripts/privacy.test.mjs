@@ -69,6 +69,18 @@ describe("argsForLog", () => {
     }
   });
 
+  it("shortens hex longer than 64 bytes, so a key inside an ABI-encoded request is not readable", () => {
+    const key = Buffer.from('{"Authorization":"Bearer SECRET"}').toString("hex");
+    const abiEncodedRequest = `0x57656232${"00".repeat(60)}${key}`;
+    const bytes = (abiEncodedRequest.length - 2) / 2;
+    for (const anonymize of [true, false]) {
+      assert.deepEqual(JSON.parse(argsForLog({ abiEncodedRequest, transactionId: TX }, anonymize)), {
+        abiEncodedRequest: `0x57656232…(${bytes} bytes)`,
+        transactionId: anonymize ? pseudonym("id", TX) : TX,
+      });
+    }
+  });
+
   it("leaves addresses in clear when anonymizing is off (staging)", () => {
     assert.equal(argsForLog({ address: EVM }, false), `{"address":"${EVM}"}`);
   });

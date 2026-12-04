@@ -19,12 +19,16 @@ export function pseudonym(kind: "ip" | "id", value: string) {
 // EVM addresses, 32-byte or longer hex (transaction ids, ABI-encoded requests), XRPL r-addresses, P- and C-chain addresses.
 const PERSONAL = /\b0x[0-9a-f]{40}\b|\b(?:0x)?[0-9a-f]{64,}\b|\br[1-9A-HJ-NP-Za-km-z]{24,34}\b|\b[PC]-[a-z]+1[02-9ac-hj-np-z]{38}\b/gi;
 const URL_QUERY = /(https?:\/\/[^\s"?#]+)\?[^\s"#]*/g;
+// Hex longer than 64 bytes (ABI-encoded requests, calldata) can carry a Web2Json request with its API keys.
+const BLOB = /\b0x([0-9a-f]{8})[0-9a-f]{121,}\b/gi;
 /** Web2Json request parts that can hold the caller's API keys for the attested service. */
 const SECRET_FIELDS = new Set(["headers", "queryParams", "body"]);
 
-/** Text for logs and spans: URL query strings redacted and, with MCP_LOG_ANONYMIZE, addresses and hashes pseudonymized. */
+/** Text for logs and spans: URL queries redacted, long hex shortened and, with MCP_LOG_ANONYMIZE, addresses and hashes pseudonymized. */
 export const forLog = (text: string, anonymize = LOG_ANONYMIZE) => {
-  const safe = text.replace(URL_QUERY, "$1?[redacted]");
+  const safe = text
+    .replace(URL_QUERY, "$1?[redacted]")
+    .replace(BLOB, (match, head: string) => `0x${head}…(${Math.ceil((match.length - 2) / 2)} bytes)`);
   return anonymize ? safe.replace(PERSONAL, (match) => pseudonym("id", match)) : safe;
 };
 

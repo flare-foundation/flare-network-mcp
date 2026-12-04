@@ -101,7 +101,7 @@ The server is read-only on every transport. Transaction builders return `to`, `d
 - FCC has no transaction builder. Instructions are sent only by an extension's own InstructionSender.
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
-- Do not log private keys or API keys. Tool arguments, caller IPs and error text reach logs and spans only through `argsForLog`, `ipForLog` and `forLog` (`src/core/privacy.ts`). They always redact Web2Json headers, query parameters, body and URL queries, and with `MCP_LOG_ANONYMIZE` (production) replace IPs, addresses and hashes with daily pseudonyms.
+- Do not log private keys or API keys. Tool arguments, caller IPs and error text reach logs and spans only through `argsForLog`, `ipForLog` and `forLog` (`src/core/privacy.ts`). They always redact Web2Json headers, query parameters, body and URL queries, shorten hex longer than 64 bytes, and with `MCP_LOG_ANONYMIZE` (production) replace IPs, addresses and hashes with daily pseudonyms.
 
 ### Git workflow
 

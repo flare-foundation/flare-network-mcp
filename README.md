@@ -240,7 +240,7 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. A browser `GET` (`Accept: text/html`) on `/` or `/mcp` is the public page |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (with `node --import ./dist/telemetry.js`) | OpenTelemetry: traces and metrics over OTLP (tool calls with their arguments and error messages, latency, clients, HTTP and upstream requests); off when unset. The other `OTEL_*` variables apply as usual. Needs Node.js >= 22.22.3 or >= 24.11.1 |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
-| `MCP_LOG_ANONYMIZE`, `MCP_LOG_SECRET` | Replace caller IPs, addresses and transaction hashes in request logs and traces with pseudonyms keyed by `MCP_LOG_SECRET` that change daily. On in production. Web2Json headers, query parameters, body and URL queries are never logged |
+| `MCP_LOG_ANONYMIZE`, `MCP_LOG_SECRET` | Replace caller IPs, addresses and transaction hashes in request logs and traces with pseudonyms keyed by `MCP_LOG_SECRET` that change daily. On in production. Web2Json headers, query parameters, body and URL queries are never logged, and hex longer than 64 bytes (ABI-encoded requests) is shortened |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
 
 ## Transaction builders
