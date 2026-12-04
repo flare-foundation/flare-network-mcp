@@ -1,7 +1,7 @@
 import { hexToString, isHex, pad, toHex, type Address, type Hex } from "viem";
 import { ftsoV2InterfaceAbi, iFastUpdatesConfigurationAbi } from "../core/abis.js";
-import { getPublicClient } from "../core/clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, type NetworkName } from "../core/config.js";
+import { daLayer, getPublicClient } from "../core/clients.js";
+import type { NetworkName } from "../core/config.js";
 import { getContractAddress } from "../core/registry.js";
 
 /** First byte of a feed id. Custom feeds (0x21) are deployed contracts and must be given by id. */
@@ -126,16 +126,9 @@ interface AnchorFeed {
 }
 
 /** Scaling (anchor) feed values with Merkle proofs from the Data Availability Layer. Latest round by default. */
-export async function getAnchorFeeds(network: NetworkName, feedIds: Hex[], votingRoundId?: bigint): Promise<AnchorFeed[]> {
-  const cfg = getNetworkConfig(network);
+export function getAnchorFeeds(network: NetworkName, feedIds: Hex[], votingRoundId?: bigint, signal?: AbortSignal) {
   const query = votingRoundId === undefined ? "" : `?voting_round_id=${votingRoundId}`;
-  const url = `${cfg.daLayerUrl}/api/v0/ftso/anchor-feeds-with-proof${query}`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (DA_LAYER_API_KEY) headers["X-API-KEY"] = DA_LAYER_API_KEY;
-  const res = await fetch(url, { method: "POST", headers, body: JSON.stringify({ feed_ids: feedIds }) });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`DA Layer ${url} returned ${res.status}: ${text.slice(0, 300)}`);
-  return JSON.parse(text) as AnchorFeed[];
+  return daLayer<AnchorFeed[]>(network, `/api/v0/ftso/anchor-feeds-with-proof${query}`, { body: { feed_ids: feedIds }, signal });
 }
 
 /** Checks an anchor feed value against the Merkle root published on-chain (FtsoV2.verifyFeedData). */

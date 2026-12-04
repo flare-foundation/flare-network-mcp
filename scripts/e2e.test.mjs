@@ -668,30 +668,25 @@ function recordingFetch(log) {
 
 const FAKE_REQUEST = { attestationType: "EVMTransaction", abiEncodedRequest: "0x00" };
 
-/**
- * A DA Layer that has not published `round` yet; it would within ~8 s. With publishAfterFirstStatus it publishes it on
- * the second status call and serves a blank EVMTransaction proof.
- */
+/** A DA Layer where `round` started 152 s ago, so the server expects it about 8 s from now. It has the round from `publishAt` on. */
 async function fakeDaLayer() {
   const now = Math.floor(Date.now() / 1000);
-  const da = { round: 1000, calls: [], published: false, publishAfterFirstStatus: false };
-  da.reset = () => Object.assign(da, { calls: [], published: false, publishAfterFirstStatus: false });
+  const da = { round: 1000, calls: [], publishAt: Infinity };
   const dataParam = proofAbiParam("EVMTransaction").components.find((c) => c.name === "data");
   const server = createHttpServer((req, res) => {
     req.resume();
     req.on("end", () => {
       da.calls.push(Date.now());
+      const published = Date.now() >= da.publishAt;
       const json = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
       if (req.url === "/api/v0/fsp/status") {
-        const latest = da.published ? da.round : da.round - 1;
-        if (da.publishAfterFirstStatus) da.published = true;
-        // Round `round` started 152 s ago, so the server expects it about 8 s from now.
+        const latest = published ? da.round : da.round - 1;
         return json(200, {
           active: { voting_round_id: da.round, start_timestamp: now - 152 },
           latest_fdc: { voting_round_id: latest, start_timestamp: now - 152 - (da.round - latest) * 90 },
         });
       }
-      if (!da.published) return json(400, { error: "attestation request not found" });
+      if (!published) return json(400, { error: "attestation request not found" });
       json(200, { response_hex: encodeAbiParameters([dataParam], [blank(dataParam)]), proof: [] });
     });
   });
@@ -811,13 +806,13 @@ describe("http", () => {
     const remote = new Client({ name: "flare-mcp-e2e-fdc", version: "1.0.0" });
     try {
       await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
-      // The round reaches the DA Layer after the first status call: the proof comes back ready, not as an error.
-      da.publishAfterFirstStatus = true;
+      // The round reaches the DA Layer during the wait: the proof comes back ready, not as an error.
+      da.publishAt = Date.now() + 3000;
       const ready = await remote.callTool({ name: "fdc_get_proof", arguments: { ...FAKE_REQUEST, roundId: String(da.round) } });
       assert.equal(ready.structuredContent?.status, "ready", ready.content?.[0]?.text);
 
       // A client that goes away during the wait leaves no further DA Layer calls.
-      da.reset();
+      Object.assign(da, { publishAt: Infinity, calls: [] });
       await fetch(`http://127.0.0.1:${port}/mcp`, {
         method: "POST",
         signal: AbortSignal.timeout(2000),
@@ -841,6 +836,53 @@ describe("http", () => {
       await remote.close().catch(() => {});
       child.kill("SIGKILL");
       da.close();
+    }
+  });
+});
+
+describe("upstream failures", () => {
+  it("a hung or non-JSON DA Layer and verifier come back as tool errors that name the service", async () => {
+    // Under /html the fake answers 200 with an HTML page; under /hang it never answers.
+    const fake = createHttpServer((req, res) => {
+      req.resume();
+      if (req.url.startsWith("/html/")) res.writeHead(200, { "Content-Type": "text/html" }).end("<html>502 Bad Gateway</html>");
+    });
+    await new Promise((resolve) => fake.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${fake.address().port}`;
+    const connect = async (path) => {
+      const upstream = new Client({ name: "flare-mcp-e2e-upstream", version: "1.0.0" });
+      const env = { ...process.env, NETWORK: "flare", FLARE_DA_LAYER_URL: `${base}/${path}`, FLARE_VERIFIER_URL: `${base}/${path}` };
+      await upstream.connect(
+        new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], cwd: root, env, stderr: "ignore" }),
+      );
+      return upstream;
+    };
+    const [html, hang] = await Promise.all([connect("html"), connect("hang")]);
+    const feeds = { name: "ftso_get_anchor_feeds", arguments: { feeds: ["FLR/USD"] } };
+    try {
+      const anchor = await html.callTool(feeds);
+      assert.equal(anchor.isError, true);
+      assert.match(
+        anchor.content[0].text,
+        /DA Layer \/api\/v0\/ftso\/anchor-feeds-with-proof returned 200 with a body that is not JSON: <html>/,
+      );
+
+      const prepared = await html.callTool({
+        name: "fdc_prepare_request",
+        arguments: { attestationType: "XRPPayment", transactionId: "a".repeat(64) },
+      });
+      assert.equal(prepared.isError, true);
+      assert.match(prepared.content[0].text, /Verifier \S+\/prepareRequest returned 200 with a body that is not JSON/);
+
+      const start = Date.now();
+      const hung = await hang.callTool(feeds);
+      assert.equal(hung.isError, true);
+      assert.match(hung.content[0].text, /DA Layer \S+ did not answer within 10 s/);
+      assert.ok(Date.now() - start < 15_000, `a hung DA Layer held the call for ${Date.now() - start} ms`);
+    } finally {
+      await Promise.all([html.close().catch(() => {}), hang.close().catch(() => {})]);
+      fake.closeAllConnections();
+      fake.close();
     }
   });
 });

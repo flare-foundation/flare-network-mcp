@@ -1,8 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { decodeAbiParameters, toHex, type AbiParameter, type Hex } from "viem";
 import { iFdcVerificationAbi, iRelayAbi } from "../core/abis.js";
-import { getPublicClient } from "../core/clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "../core/config.js";
+import { daLayer, fetchJson, getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "../core/config.js";
 import { getContractAddress } from "../core/registry.js";
 
 export const ATTESTATION_TYPES = [
@@ -47,22 +47,15 @@ export async function prepareRequest(
   chain: SourceChain,
   attestationType: AttestationType,
   requestBody: Record<string, unknown>,
+  signal?: AbortSignal,
 ) {
   const { sourceId, verifierBase } = sourceInfo(network, chain);
   const url = `${verifierBase}/${attestationType}/prepareRequest`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-API-KEY": VERIFIER_API_KEY },
-    body: JSON.stringify({
-      attestationType: toBytes32(attestationType),
-      sourceId: toBytes32(sourceId),
-      requestBody,
-    }),
-    signal: AbortSignal.timeout(10_000),
+  const json = await fetchJson<{ status: string; abiEncodedRequest?: Hex }>(`Verifier ${url}`, url, {
+    headers: { "X-API-KEY": VERIFIER_API_KEY },
+    body: { attestationType: toBytes32(attestationType), sourceId: toBytes32(sourceId), requestBody },
+    signal,
   });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Verifier ${url} returned ${res.status}: ${text.slice(0, 500)}`);
-  const json = JSON.parse(text) as { status: string; abiEncodedRequest?: Hex };
   if (json.status !== "VALID" || !json.abiEncodedRequest) {
     throw new Error(
       `Verifier rejected the request (status ${json.status}). Check the transaction id/parameters and that the transaction is confirmed.`,
@@ -249,20 +242,6 @@ export function describeAttestationType(attestationType: AttestationType) {
 
 type DaRound = { voting_round_id: number; start_timestamp: number };
 
-/** Calls the DA Layer. Gives up after 4 s, or when `signal` aborts. */
-async function daLayer<T>(network: NetworkName, path: string, signal?: AbortSignal, body?: unknown): Promise<T> {
-  const timeout = AbortSignal.timeout(4_000);
-  const res = await fetch(`${getNetworkConfig(network).daLayerUrl}${path}`, {
-    method: body ? "POST" : "GET",
-    headers: { "Content-Type": "application/json", ...(DA_LAYER_API_KEY ? { "X-API-KEY": DA_LAYER_API_KEY } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-  });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`DA Layer returned ${res.status}: ${text.slice(0, 200)}`);
-  return JSON.parse(text) as T;
-}
-
 /**
  * Fetches the proof once the DA Layer has the round, decoded into the `{ merkleProof, data }` struct the AssetManager
  * expects. A round that is due within `timeoutSeconds` is waited for; otherwise the result is `pending` with when to
@@ -278,11 +257,13 @@ export async function getProof(
 ) {
   const round = Number(roundId);
   const deadline = Date.now() + timeoutSeconds * 1000;
+  // 4 s per call, so the wait plus the last two calls stays under the 30 s HTTP gateway limit.
+  const da = <T>(path: string, body?: unknown) => daLayer<T>(network, path, { body, signal, timeoutMs: 4_000 });
   for (;;) {
-    const { active, latest_fdc: latest } = await daLayer<{ active: DaRound; latest_fdc: DaRound }>(network, "/api/v0/fsp/status", signal);
+    const { active, latest_fdc: latest } = await da<{ active: DaRound; latest_fdc: DaRound }>("/api/v0/fsp/status");
 
     if (round <= latest.voting_round_id) {
-      const res = await daLayer<{ response_hex: Hex; proof?: Hex[] }>(network, "/api/v1/fdc/proof-by-request-round-raw", signal, {
+      const res = await da<{ response_hex: Hex; proof?: Hex[] }>("/api/v1/fdc/proof-by-request-round-raw", {
         votingRoundId: round,
         requestBytes: abiEncodedRequest,
       });
