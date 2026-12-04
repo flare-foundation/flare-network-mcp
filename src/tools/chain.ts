@@ -1,4 +1,3 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import {
   BaseError,
   encodeEventTopics,
@@ -14,7 +13,7 @@ import {
   type TransactionReceipt,
 } from "viem";
 import { z } from "zod";
-import { iFlareSystemsManagerAbi } from "../abis.js";
+import { iFlareSystemsManagerAbi } from "../core/abis.js";
 import {
   contractNames,
   decodeCalldata,
@@ -27,12 +26,13 @@ import {
   lookupSignatures,
   parseBlockRef,
   tokenInfo,
-} from "../chain.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig, NETWORKS, type NetworkName } from "../config.js";
-import { amount, handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { networkParam, readAnnotations } from "./common.js";
+} from "../protocols/chain.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, NETWORKS, type NetworkName } from "../core/config.js";
+import { amount } from "../core/format.js";
+import { getContractAddress } from "../core/registry.js";
+import { amountOut, networkOut, networkParam, readAnnotations } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 
 const txHashParam = z
   .string()
@@ -65,7 +65,7 @@ async function formatLog(network: NetworkName, log: Log, names: Map<string, stri
     logIndex: log.logIndex,
     ...(log.blockNumber !== undefined ? { blockNumber: log.blockNumber } : {}),
     ...(log.transactionHash ? { transactionHash: log.transactionHash } : {}),
-    emitter: { ...labelAddress(names, log.address), ...(token ? { token: token.symbol } : {}) },
+    emitter: { ...labelAddress(names, log.address)!, ...(token ? { token: token.symbol } : {}) },
     ...(decoded
       ? { event: decoded.eventName, signature: decoded.signature, args: decoded.args }
       : {
@@ -138,8 +138,55 @@ async function findTransaction(hash: Hex, network: NetworkName | undefined) {
   throw new Error(`Transaction ${hash} not found on ${where}.`);
 }
 
-export function registerChainTools(server: McpServer) {
-  server.registerTool(
+const labeledAddressOut = z.object({
+  address: z.string(),
+  contract: z.string().optional().describe("FlareContractRegistry name, when registered"),
+});
+
+const decodedArgsOut = z.record(z.string(), z.unknown()).describe("Decoded arguments by name (arg0, arg1, … when unnamed)");
+
+const decodedCallOut = z.object({
+  selector: z.string(),
+  functionName: z.string().nullable().describe("Null when the selector is unknown"),
+  signature: z.string().optional(),
+  args: decodedArgsOut.optional(),
+  source: z.string().optional().describe("Set when the ABI came from the public signature database (unverified)"),
+  note: z.string().optional(),
+});
+
+const revertReasonOut = z.object({
+  message: z.string().optional(),
+  decoded: z
+    .object({
+      errorName: z.string().nullable(),
+      signature: z.string().optional(),
+      args: z.union([decodedArgsOut, z.array(z.unknown())]).optional(),
+      source: z.string().optional(),
+      selector: z.string().optional(),
+      data: z.string().optional(),
+    })
+    .optional(),
+  replayedAt: z.string().describe("Block the call was replayed at"),
+  note: z.string(),
+});
+
+const logOut = z.object({
+  logIndex: z.number().nullable(),
+  blockNumber: z.string().nullable().optional(),
+  transactionHash: z.string().optional(),
+  emitter: labeledAddressOut.extend({ token: z.string().optional().describe("Token symbol for ERC-20 Transfer/Approval") }),
+  event: z.string().optional(),
+  signature: z.string().optional(),
+  args: decodedArgsOut.optional(),
+  topics: z.array(z.string()).optional().describe("Raw topics, when the log was not decoded"),
+  data: z.string().optional().describe("Raw data, when the log was not decoded"),
+  possibleEvent: z.array(z.string()).optional().describe("Candidate signatures from the public signature database"),
+  amount: z.string().optional().describe("Formatted token amount for ERC-20 Transfer/Approval"),
+});
+
+export function registerChainTools(tools: ToolList) {
+  defineTool(
+    tools,
     "chain_get_status",
     {
       title: "Chain status",
@@ -147,9 +194,33 @@ export function registerChainTools(server: McpServer) {
         "Health and status of a Flare network via its RPC: chain id, client version, sync state, latest block (number, hash, age), " +
         "average block time, gas price and base fee, RPC latency, and the current Flare Systems Protocol voting round and reward epoch.",
       inputSchema: z.object({ network: networkParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        healthy: z.boolean(),
+        issues: z.array(z.string()).optional(),
+        rpcUrl: z.string(),
+        rpcLatencyMs: z.number(),
+        chainId: z.number(),
+        clientVersion: z.string().nullable(),
+        syncing: z.unknown().describe("false, or the node's eth_syncing status"),
+        latestBlock: z.object({
+          number: z.string(),
+          hash: z.string(),
+          timestamp: z.string(),
+          ageSeconds: z.number(),
+          transactions: z.number(),
+          gasUsed: z.string(),
+          gasLimit: z.string(),
+        }),
+        avgBlockTimeSeconds: z.number().nullable(),
+        gasPriceGwei: z.string(),
+        baseFeeGwei: z.string().nullable(),
+        flareSystemsProtocol: z.object({ votingRoundId: z.number().nullable(), rewardEpochId: z.number().nullable() }).nullable(),
+        explorer: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network }) => {
+    async ({ network }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const started = Date.now();
@@ -206,10 +277,11 @@ export function registerChainTools(server: McpServer) {
         flareSystemsProtocol: fsm ? { votingRoundId, rewardEpochId } : null,
         explorer: cfg.chain.blockExplorers?.default.url,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "chain_get_block",
     {
       title: "Get block",
@@ -222,9 +294,34 @@ export function registerChainTools(server: McpServer) {
         includeTransactions: z.boolean().optional().describe("Summarise the block's transactions (default false: hashes only)"),
         limit: z.number().int().min(1).max(500).optional().describe("Max transactions to list (default 50)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        number: z.string().nullable(),
+        hash: z.string().nullable(),
+        parentHash: z.string(),
+        timestamp: z.string().nullable(),
+        ageSeconds: z.number(),
+        miner: z.string(),
+        gasUsed: z.string(),
+        gasLimit: z.string(),
+        gasUtilization: z.string().nullable(),
+        baseFeeGwei: z.string().nullable(),
+        size: z.string(),
+        transactionCount: z.number(),
+        truncated: z.string().optional(),
+        transactions: z
+          .array(
+            z.union([
+              z.string(),
+              z.object({ hash: z.string(), from: z.string(), to: labeledAddressOut.nullable(), value: z.string(), method: z.string() }),
+            ]),
+          )
+          .describe("Hashes, or summaries with includeTransactions"),
+        explorer: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, block, includeTransactions, limit = 50 }) => {
+    async ({ network, block, includeTransactions, limit = 50 }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const ref = parseBlockRef(block);
@@ -245,7 +342,7 @@ export function registerChainTools(server: McpServer) {
               };
             }),
           )
-        : txs;
+        : (txs as Hex[]);
       return {
         network: cfg.name,
         number: b.number,
@@ -264,10 +361,11 @@ export function registerChainTools(server: McpServer) {
         transactions,
         explorer: b.number !== null ? explorerUrl(cfg.name, `block/${b.number}`) : undefined,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "chain_get_transaction",
     {
       title: "Get transaction",
@@ -281,9 +379,39 @@ export function registerChainTools(server: McpServer) {
         includeInput: z.boolean().optional().describe("Include the full raw calldata (default false; it is truncated)"),
         decodeLogs: z.boolean().optional().describe("Decode logs against known ABIs (default true)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        hash: z.string(),
+        status: z.enum(["pending", "success", "reverted"]),
+        revertReason: revertReasonOut.nullable().optional(),
+        blockNumber: z.string().nullable(),
+        blockHash: z.string().nullable(),
+        timestamp: z.string().nullable(),
+        confirmations: z.string(),
+        from: z.string(),
+        to: labeledAddressOut.nullable(),
+        contractCreated: z.string().optional(),
+        value: amountOut,
+        nonce: z.number(),
+        type: z.string(),
+        transactionIndex: z.number().nullable(),
+        gas: z.object({
+          limit: z.string(),
+          used: z.string().nullable(),
+          effectivePriceGwei: z.string().nullable(),
+          maxFeeGwei: z.string().optional(),
+          maxPriorityFeeGwei: z.string().optional(),
+        }),
+        fee: amountOut.nullable(),
+        method: decodedCallOut.nullable(),
+        input: z.string().describe("Calldata, truncated unless includeInput"),
+        logCount: z.number(),
+        logs: z.array(logOut),
+        explorer: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ hash, network, includeInput, decodeLogs = true }) => {
+    async ({ hash, network, includeInput, decodeLogs = true }) => {
       const { network: net, tx } = await findTransaction(hash, network);
       const cfg = getNetworkConfig(net);
       const client = getPublicClient(net);
@@ -295,7 +423,7 @@ export function registerChainTools(server: McpServer) {
         tx.input && tx.input !== "0x" ? decodeCalldata(tx.input) : null,
       ]);
       const block = tx.blockNumber !== null ? await client.getBlock({ blockNumber: tx.blockNumber }) : null;
-      const status = !receipt ? "pending" : receipt.status === "success" ? "success" : "reverted";
+      const status: "pending" | "success" | "reverted" = !receipt ? "pending" : receipt.status === "success" ? "success" : "reverted";
       const fee = receipt ? receipt.gasUsed * receipt.effectiveGasPrice : null;
       const logs = receipt ? await Promise.all(receipt.logs.map((l) => formatLog(net, l as Log, names, undefined, decodeLogs))) : [];
       const input =
@@ -333,10 +461,11 @@ export function registerChainTools(server: McpServer) {
         logs,
         explorer: explorerUrl(net, `tx/${hash}`),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "chain_get_logs",
     {
       title: "Get logs",
@@ -367,9 +496,22 @@ export function registerChainTools(server: McpServer) {
         limit: z.number().int().min(1).max(1000).optional().describe("Max logs returned; the most recent are kept (default 100)"),
         decode: z.boolean().optional().describe("Decode logs (default true)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        range: z.object({ fromBlock: z.string(), toBlock: z.string(), scannedFromBlock: z.string() }),
+        address: z.array(labeledAddressOut.nullable()).optional(),
+        event: z.string().optional(),
+        topic0: z
+          .union([z.string(), z.array(z.string())])
+          .nullable()
+          .optional(),
+        count: z.number(),
+        truncated: z.string().optional(),
+        logs: z.array(logOut).describe("Chronological"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, address, event, args, topics, fromBlock, toBlock, blocks = 30, limit = 100, decode = true }) => {
+    async ({ network, address, event, args, topics, fromBlock, toBlock, blocks = 30, limit = 100, decode = true }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
 
@@ -479,6 +621,6 @@ export function registerChainTools(server: McpServer) {
           : {}),
         logs,
       };
-    }),
+    },
   );
 }

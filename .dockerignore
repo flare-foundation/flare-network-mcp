@@ -7,3 +7,8 @@ dist
 .claude
 .mcp.json
 *.log
+.pnpm-store
+junit.xml
+helm
+scripts
+.gitlab-ci.yml

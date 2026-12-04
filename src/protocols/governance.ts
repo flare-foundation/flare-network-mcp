@@ -4,14 +4,14 @@
  */
 
 export const PROPOSAL_SERIES = ["FIP", "SIP", "STP"] as const;
-export type ProposalSeries = (typeof PROPOSAL_SERIES)[number];
+type ProposalSeries = (typeof PROPOSAL_SERIES)[number];
 
 const REPO = "flare-foundation/governance-proposals";
 const BRANCH = "main";
 const RAW_BASE = `https://raw.githubusercontent.com/${REPO}/${BRANCH}`;
 const SITE_BASE = "https://proposals.flare.network";
 
-export interface ProposalSummary {
+interface ProposalSummary {
   id: string;
   series: ProposalSeries;
   number: number;
@@ -39,7 +39,7 @@ const CACHE_TTL_MS = 60 * 60 * 1000;
 const GITHUB_HEADERS = { Accept: "application/vnd.github+json", "User-Agent": "flare-mcp" };
 
 /** "FIP.16", "fip16", "FIP_16", "fip-16" → { series: "FIP", number: 16 }. */
-export function parseProposalId(id: string): { series: ProposalSeries; number: number } {
+function parseProposalId(id: string): { series: ProposalSeries; number: number } {
   const m = /^\s*(FIP|SIP|STP)[\s._-]*0*(\d+)\s*$/i.exec(id);
   if (!m) throw new Error(`Invalid proposal id "${id}". Use e.g. "FIP.16", "SIP.5" or "STP.13".`);
   return { series: m[1].toUpperCase() as ProposalSeries, number: Number(m[2]) };
@@ -97,7 +97,7 @@ const plain = (s: string) =>
     .trim();
 
 /** Parses the front matter, the metadata table under the title, the brief description and the section headings. */
-export function parseProposal(series: ProposalSeries, number: number, path: string, markdown: string): Proposal {
+function parseProposal(series: ProposalSeries, number: number, path: string, markdown: string): Proposal {
   const body = markdown.replace(/^---\n[\s\S]*?\n---\n/, "");
   const heading = /^#\s+(.+)$/m.exec(body)?.[1].trim() ?? formatId(series, number);
   const title = heading.replace(/^(FIP|SIP|STP)\.\d+:\s*/, "");

@@ -1,11 +1,11 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { DOCS_ORIGIN, fetchDoc, searchDocs } from "../docs.js";
-import { handler } from "../format.js";
+import { DOCS_ORIGIN, fetchDoc, searchDocs } from "../protocols/docs.js";
 import { readAnnotations } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 
-export function registerDocsTools(server: McpServer) {
-  server.registerTool(
+export function registerDocsTools(tools: ToolList) {
+  defineTool(
+    tools,
     "docs_search",
     {
       title: "Search Flare docs",
@@ -19,15 +19,29 @@ export function registerDocsTools(server: McpServer) {
         query: z.string().min(1).describe('Search text, e.g. "proof-based flow" or "FTSO price feeds"'),
         limit: z.number().int().min(1).max(20).optional().describe("Maximum number of sections to return (default 5)"),
       }),
+      outputSchema: z.object({
+        count: z.number(),
+        results: z.array(
+          z.object({
+            title: z.string().describe("Page title"),
+            heading: z.array(z.string()).describe("Heading path to the section"),
+            url: z.string().describe("Page URL with the section #anchor; pass it to docs_fetch"),
+            section: z.string().describe("Section anchor"),
+            words: z.number(),
+            excerpt: z.string(),
+          }),
+        ),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ query, limit = 5 }) => {
+    async ({ query, limit = 5 }) => {
       const results = await searchDocs(query, limit);
       return { count: results.length, results };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "docs_fetch",
     {
       title: "Fetch a Flare docs page",
@@ -45,8 +59,15 @@ export function registerDocsTools(server: McpServer) {
             "Section anchor from docs_search, for example proof-based-flow-payment-reference. A #anchor on url is used when this is omitted. Omit both to read the whole page.",
           ),
       }),
+      outputSchema: z.object({
+        url: z.string(),
+        section: z.string().optional().describe("Section anchor, when one section was read"),
+        heading: z.array(z.string()).optional(),
+        words: z.number().optional(),
+        markdown: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ url, section }) => fetchDoc(url, section)),
+    async ({ url, section }) => fetchDoc(url, section),
   );
 }

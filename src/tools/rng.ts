@@ -1,12 +1,11 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { encodeAbiParameters, keccak256, numberToHex } from "viem";
 import { z } from "zod";
-import { iFlareSystemsManagerAbi, randomNumberV2InterfaceAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig } from "../config.js";
-import { handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { networkParam, readAnnotations, uintParam } from "./common.js";
+import { iFlareSystemsManagerAbi, randomNumberV2InterfaceAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
+import { networkOut, networkParam, readAnnotations, uintParam } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** Derives the i-th value in [min, max] from a 256-bit seed: keccak256(abi.encode(seed, i)) mod range + min. */
 function derive(seed: bigint, index: number, min: bigint, max: bigint) {
@@ -14,8 +13,9 @@ function derive(seed: bigint, index: number, min: bigint, max: bigint) {
   return min + (hash % (max - min + 1n));
 }
 
-export function registerRngTools(server: McpServer) {
-  server.registerTool(
+export function registerRngTools(tools: ToolList) {
+  defineTool(
+    tools,
     "rng_get_random_number",
     {
       title: "RNG: secure random number",
@@ -39,9 +39,25 @@ export function registerRngTools(server: McpServer) {
           .describe("Upper bound of derived integers (inclusive), e.g. 6 for a die roll"),
         count: z.number().int().min(1).max(100).optional().describe("How many derived integers (default 1; needs max)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        randomNumberV2: z.string().describe("RandomNumberV2 contract address"),
+        votingRoundId: z.string(),
+        randomNumber: z.string().describe("256-bit random number, decimal"),
+        randomNumberHex: z.string(),
+        isSecure: z.boolean().describe("False if any provider omitted its reveal; do not use for value-bearing outcomes"),
+        timestamp: z.string().describe("Unix seconds"),
+        time: z.string().describe("ISO 8601"),
+        ageSeconds: z.number(),
+        derived: z
+          .object({ min: z.string(), max: z.string(), values: z.array(z.string()), method: z.string() })
+          .optional()
+          .describe("Integers derived from the random number, when max was passed"),
+        warning: z.string().optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, votingRoundId, min, max, count }) => {
+    async ({ network, votingRoundId, min, max, count }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const [rng, fsm] = await Promise.all([
@@ -84,6 +100,6 @@ export function registerRngTools(server: McpServer) {
           : {}),
         ...(isSecure ? {} : { warning: "Not secure for this round: do not use it for anything with value at stake." }),
       };
-    }),
+    },
   );
 }

@@ -1,4 +1,4 @@
-import { getNetworkConfig, type NetworkName } from "./config.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
 
 /** P-chain amounts are in nanoFLR (9 decimals), unlike the 18-decimal C-chain. */
 export const P_CHAIN_DECIMALS = 9;
@@ -12,7 +12,7 @@ export interface PChainOwner {
   addresses: string[];
 }
 
-export interface PChainDelegator {
+interface PChainDelegator {
   txID: string;
   startTime: string;
   endTime: string;
@@ -44,7 +44,7 @@ export interface PChainValidator {
 let requestId = 0;
 
 /** Calls a platform.* JSON-RPC method on the network's P-chain endpoint. */
-export async function pChainCall<T>(network: NetworkName, method: string, params: Record<string, unknown> = {}): Promise<T> {
+async function pChainCall<T>(network: NetworkName, method: string, params: Record<string, unknown> = {}): Promise<T> {
   const url = getNetworkConfig(network).pChainUrl;
   const res = await fetch(url, {
     method: "POST",

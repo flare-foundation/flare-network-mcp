@@ -1,9 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { FLARE_CONTRACT_REGISTRY, getNetworkConfig, NETWORK_CONFIGS, type NetworkName } from "../config.js";
-import { handler } from "../format.js";
-import { getAllContracts, getContractAddress } from "../registry.js";
-import { networkParam, readAnnotations } from "./common.js";
+import { FLARE_CONTRACT_REGISTRY, getNetworkConfig, NETWORK_CONFIGS, type NetworkName } from "../core/config.js";
+import { getAllContracts, getContractAddress } from "../core/registry.js";
+import { networkOut, networkParam, readAnnotations } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 
 /** Endpoints and chain details of one network, or all of them. */
 export function networkInfo(network?: NetworkName) {
@@ -22,8 +21,22 @@ export function networkInfo(network?: NetworkName) {
   }));
 }
 
-export function registerRegistryTools(server: McpServer) {
-  server.registerTool(
+const networkInfoOut = z.object({
+  network: networkOut,
+  chainId: z.number(),
+  chainName: z.string(),
+  nativeCurrency: z.string().describe("Native token symbol"),
+  rpcUrl: z.string(),
+  pChainUrl: z.string(),
+  explorer: z.string().optional(),
+  daLayerUrl: z.string().describe("Data Availability Layer (FDC proofs)"),
+  verifierUrl: z.string().describe("FDC verifier"),
+  testnet: z.boolean(),
+});
+
+export function registerRegistryTools(tools: ToolList) {
+  defineTool(
+    tools,
     "registry_get_contract_address",
     {
       title: "Get contract address",
@@ -34,16 +47,18 @@ export function registerRegistryTools(server: McpServer) {
         name: z.string().min(1).describe("Contract name as registered, e.g. AssetManagerFXRP"),
         network: networkParam,
       }),
+      outputSchema: z.object({ network: networkOut, name: z.string(), address: z.string() }),
       annotations: readAnnotations,
     },
-    handler(async ({ name, network }) => {
+    async ({ name, network }) => {
       const cfg = getNetworkConfig(network);
       const address = await getContractAddress(cfg.name, name);
       return { network: cfg.name, name, address };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "registry_list_contracts",
     {
       title: "List registered contracts",
@@ -53,25 +68,33 @@ export function registerRegistryTools(server: McpServer) {
         network: networkParam,
         filter: z.string().optional().describe('Case-insensitive substring filter, e.g. "fdc" or "asset"'),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        registry: z.string().describe("FlareContractRegistry address"),
+        count: z.number(),
+        contracts: z.array(z.object({ name: z.string(), address: z.string() })),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, filter }) => {
+    async ({ network, filter }) => {
       const cfg = getNetworkConfig(network);
       let contracts = await getAllContracts(cfg.name);
       if (filter) contracts = contracts.filter((c) => c.name.toLowerCase().includes(filter.toLowerCase()));
       return { network: cfg.name, registry: FLARE_CONTRACT_REGISTRY, count: contracts.length, contracts };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "network_get_info",
     {
       title: "Get network info",
       description:
         "Show chain id, C-chain and P-chain RPC, explorer, native token, DA Layer and FDC verifier endpoints for the Flare networks this server supports.",
       inputSchema: z.object({ network: networkParam }),
+      outputSchema: z.object({ networks: z.array(networkInfoOut) }),
       annotations: { readOnlyHint: true },
     },
-    handler(async ({ network }) => networkInfo(network)),
+    async ({ network }) => ({ networks: networkInfo(network) }),
   );
 }

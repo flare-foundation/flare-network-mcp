@@ -1,9 +1,9 @@
-import { getAddress, isAddress, sliceHex, toFunctionSelector, zeroAddress, type Abi, type AbiFunction, type Address, type Hex } from "viem";
+import { getAddress, isAddress, sliceHex, zeroAddress, type Abi, type AbiFunction, type Address, type Hex } from "viem";
 import { formatAbiItem } from "viem/utils";
 import { getKnownAbis } from "./chain.js";
-import { getPublicClient } from "./clients.js";
-import { getNetworkConfig, type NetworkName } from "./config.js";
-import { getAllContracts } from "./registry.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getAllContracts } from "../core/registry.js";
 
 /** Accepts an address or a FlareContractRegistry name (case-insensitive, e.g. "wnat", "FtsoV2"). */
 export async function resolveContract(network: NetworkName, contract: string) {
@@ -60,7 +60,7 @@ export async function readProxySlots(network: NetworkName, address: Address, cod
 
 // ------------------------------------------------------------------ block explorer (Blockscout)
 
-export interface ExplorerContract {
+interface ExplorerContract {
   name: string | null;
   verified: boolean;
   abi: Abi | null;
@@ -124,7 +124,7 @@ export function bytecodeSelectors(code: Hex): Set<Hex> {
 
 // ------------------------------------------------------------------ ABI resolution
 
-export interface ResolvedAbi {
+interface ResolvedAbi {
   abi: Abi;
   source: string;
   /** For diamonds and proxies: which contract each function comes from. */
@@ -184,5 +184,3 @@ export async function resolveAbi(network: NetworkName, address: Address, code: H
   return { abi: matched, source: "not verified: functions matched from bytecode selectors against Flare periphery and ERC ABIs", origins };
 }
 
-export const functionSignature = (fn: AbiFunction) => formatAbiItem(fn);
-export const selectorOf = (fn: AbiFunction) => toFunctionSelector(fn);

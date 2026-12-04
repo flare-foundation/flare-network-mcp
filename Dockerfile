@@ -15,12 +15,12 @@ WORKDIR /app
 ENV NODE_ENV=production \
     MCP_TRANSPORT=http \
     HOST=0.0.0.0 \
-    PORT=3000 \
-    NETWORK=flare
+    PORT=3000
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY skills ./skills
+COPY public ./public
 COPY --from=build /app/dist ./dist
-USER nonroot
+USER 10001:10001
 EXPOSE 3000
 CMD ["--permission", "--allow-fs-read=/app/", "--import", "./dist/telemetry.js", "dist/index.js"]

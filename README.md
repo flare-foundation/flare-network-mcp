@@ -73,12 +73,12 @@ Claude Desktop's config file is `~/Library/Application Support/Claude/claude_des
 | `pnpm run inspect:dist` | Builds, then runs the compiled server (`node dist/index.js`) |
 | `pnpm run test:e2e` | Headless read-only checks against `node dist/index.js`, no Inspector needed. Build first |
 
-Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, and `pnpm run test:e2e`. The call list is in [TESTING.md](TESTING.md).
+Merge requests run [`.gitlab-ci.yml`](.gitlab-ci.yml): `pnpm run typecheck`, `pnpm run build`, `pnpm run test:unit`, and `pnpm run test:e2e`. The call list is in [TESTING.md](TESTING.md).
 
 To pass configuration, call the Inspector directly and place `-e` flags before the server command:
 
 ```bash
-pnpm dlx @modelcontextprotocol/inspector -e NETWORK=flare node --import tsx src/index.ts
+pnpm dlx @modelcontextprotocol/inspector -e NETWORK=coston2 node --import tsx src/index.ts
 ```
 
 You can also edit environment variables in the Inspector sidebar, then reconnect.
@@ -128,7 +128,16 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 
 ## HTTP server
 
-The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP, JSON responses) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
+The same build serves MCP over HTTP at `POST /mcp` (stateless Streamable HTTP) and a `GET /health` probe. Mainnet (`flare`) is the default network. `GET /health` returns 200 when the process is up.
+
+### Protocol versions
+
+Both transports speak two MCP protocol versions:
+
+- **2026-07-28.** A client that negotiates it (`versionNegotiation: { mode: "auto" }` in the TypeScript SDK) starts with `server/discover`, sends no `initialize`, and puts `Mcp-Method` (and `Mcp-Name` for `tools/call` and `resources/read`) on every HTTP request. Replies are JSON. `tools/list`, `prompts/list`, `resources/list`, `resources/templates/list` and `server/discover` are marked `cacheScope: "public"` for an hour; `resources/read` is not cached.
+- **2025-era (2025-11-25 and older).** Clients that send `initialize` work as before, without sessions. Over HTTP the reply to each request is a one-event `text/event-stream` instead of plain JSON; MCP clients read both.
+
+The server answers whichever version a client speaks, so nothing needs configuring.
 
 A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). `POST /` is the same MCP endpoint as `POST /mcp`. Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`.
 
@@ -251,9 +260,11 @@ Tools that would change chain state build a transaction. They return the unsigne
 
 Tool names follow `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
 
+Every tool declares an `outputSchema` and returns its result twice: as JSON text, and as `structuredContent` that matches the schema. Integers that can exceed 2^53 (amounts in base units, block numbers, ids) are decimal strings. The top level is always an object: `network_get_info` returns `{ networks: [...] }`, and `fdc_lookup_attestation_type` without a type returns `{ attestationTypes: [...] }`.
+
 ### Renamed tools
 
-Some tools were renamed to this scheme. The old names still work: calls to them run the new tool. They are omitted from `tools/list`, so the tool list does not double. This keeps saved prompts and clients with a stale tool list working (see [Cursor](#cursor)). An old name is removed only in a release that says so. The map is in [`src/tools/aliases.ts`](src/tools/aliases.ts).
+Some tools were renamed to this scheme. The old names are removed: a call to one fails with `Tool … not found`. Update saved prompts and restart clients that hold a stale tool list (see [Cursor](#cursor)). Use this table to find the new name.
 
 | Old name | New name |
 |---|---|
@@ -293,8 +304,8 @@ Decoding uses every ABI in the Flare periphery package plus ERC-20/721. ERC-20 `
 
 | Tool | Description |
 |---|---|
-| `contract_explore` | Any address or registry name: EOA vs contract (and EIP-7702 delegation), registry name, verification, compiler, and creator from the block explorer, proxy (EIP-1967, beacon, EIP-1167, EIP-2535 diamond facets), ERC-20/721/1155 detection, read and write functions with argument and return types (diamond functions tagged with their facet), events, and the current value of every no-argument view function. `filter` narrows large ABIs such as the AssetManager |
-| `contract_read` | `eth_call` any function by name, signature, or a full human-readable ABI (`function foo(uint256) view returns (uint256)`), decoded with named outputs. Non-view functions are simulated and never sent. Reverts are decoded |
+| `contract_explore` | Any address or registry name: EOA vs contract (and EIP-7702 delegation), registry name, verification, compiler, and creator from the block explorer, proxy (EIP-1967, beacon, EIP-1167, EIP-2535 diamond facets), ERC-20/721/1155 detection, read and write functions with argument and return types (diamond functions tagged with their facet), events, and the current value of every no-argument view function, with FTSO feed ids decoded to names in `feedNames`. `filter` narrows large ABIs such as the AssetManager |
+| `contract_read` | `eth_call` any function by name, signature, or a full human-readable ABI (`function foo(uint256) view returns (uint256)`), decoded with named outputs. Non-view functions are simulated and never sent. Reverts are decoded, and FTSO feed ids in the result are named in `feedNames` |
 
 ABIs come from the network's Blockscout explorer (verified source, merged with proxy implementations and diamond facets). For unverified contracts, selectors found in the bytecode are matched against the Flare periphery and ERC ABIs. The rest are looked up in the openchain signature database.
 
@@ -306,7 +317,7 @@ ABIs come from the network's Blockscout explorer (verified source, merged with p
 | `fassets_get_info` | AssetManager and token address, lot size, supply, cap, pause state, fees |
 | `fassets_get_settings` | Full `getSettings()` struct |
 | `fassets_get_collateral_types` | Vault and pool collateral tokens and ratios |
-| `fassets_list_agents` | Available agents (fee, free lots, status, name) or all vaults |
+| `fassets_list_agents` | Available agents (fee, free lots, status, name) and the lot size, or all vaults |
 | `fassets_get_agent_info` | Full agent state plus AgentOwnerRegistry name, description, icon, and terms |
 | `fassets_get_minting_info` | Core Vault address, fees, live hourly and daily rate-limit windows, large-mint threshold, cap headroom |
 | `fassets_prepare_minting_payment` | Plan the XRPL payment: gross amount, fee split, memo, rate-limit preflight |
@@ -356,7 +367,7 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 | `ftso_list_feeds` | Block-latency feeds from `FastUpdatesConfiguration` (index, feed id, name, category) |
 | `ftso_lookup_feed` | One feed in one call: id, category, block-latency index and current value, latest anchor value and turnout, a Solidity read snippet. Tries every category and suggests close matches |
 | `ftso_feed_id` | Encode a feed name (`BTC` → `BTC/USD`) to its bytes21 id, or decode an id (offline) |
-| `ftso_get_feeds` | Current block-latency values via `FtsoV2.getFeedsById` (value, decimals, price, timestamp) |
+| `ftso_get_feeds` | Current block-latency values via `FtsoV2.getFeedsById` (value, decimals, price, timestamp). Unknown feeds are listed in `unknownFeeds` and the rest are still returned; the call fails only when no feed is known |
 | `ftso_get_cross_rate` | Cross pair from two feeds with a shared quote, for example BTC/ETH = BTC/USD ÷ ETH/USD |
 | `ftso_get_anchor_feeds` | Scaling anchor values with Merkle proofs from the DA Layer, verified with `FtsoV2.verifyFeedData` |
 | `ftso_get_volatility_incentive` | `FastUpdateIncentiveManager` state (sample size, price, range) and recent update counts |
@@ -370,7 +381,7 @@ Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
 |---|---|
 | `fcc_get_info` | `FlareTeeManager` overview: extension count, default fee, supported platforms and key types, cosigners, active machines |
 | `fcc_list_extensions` | Public extensions (newest first) with owner, InstructionSender, and active machines. Filter by owner |
-| `fcc_get_extension` | One extension: owner, InstructionSender, active TEE machines, whitelisted code hashes, governance, pause state |
+| `fcc_get_extension` | One extension: owner, InstructionSender, active TEE machines, whitelisted code hashes, governance (null with a note when none is set yet), pause state |
 | `fcc_list_tee_machines` | Active (PRODUCTION) TEE machines, for one extension or all |
 | `fcc_get_tee_machine` | Machine status, code hash, platform, public key (for ECIES), availability check. Optional `/info` on the machine's registered https proxy when that address is public |
 | `fcc_get_operation_fee` | Instruction fee for an OPType and OPCommand pair. Warns about reserved `F_` types and system command names |
@@ -443,7 +454,7 @@ Both tools read the live site at `https://dev.flare.network`. Search fetches eve
 
 | Tool | Description |
 |---|---|
-| `governance_list_proposals` | FIP, SIP, and STP proposals, newest first: title, created date, status, voting outcome, Flare Portal voting link, and proposals.flare.network link. Filter by series, outcome, or text |
+| `governance_list_proposals` | FIP, SIP, and STP proposals, newest first: title, created date, status, voting outcome, Flare Portal voting link, and proposals.flare.network link. Filter by series, outcome, or text. `limit` caps the list (default 20); `total` counts every match |
 | `governance_get_proposal` | One proposal (`FIP.16`, `sip5`, `STP_13`): metadata table, brief description, section headings, optionally the full Markdown |
 
 Proposals come from [flare-foundation/governance-proposals](https://github.com/flare-foundation/governance-proposals) and are cached for an hour. Listing uses the GitHub API.

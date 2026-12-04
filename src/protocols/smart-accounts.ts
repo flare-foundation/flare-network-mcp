@@ -17,10 +17,10 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { iAssetManagerAbi, iMasterAccountControllerAbi, iPersonalAccountAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import type { NetworkName } from "./config.js";
-import { getContractAddress } from "./registry.js";
+import { iAssetManagerAbi, iMasterAccountControllerAbi, iPersonalAccountAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import type { NetworkName } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
 
 export async function masterAccountController(network: NetworkName) {
   const address = await getContractAddress(network, "MasterAccountController").catch(() => {
@@ -84,7 +84,7 @@ export function encodeInstruction(
 
 // ------------------------------------------------------------------ memo instructions (direct-minting flow)
 
-export const MEMO_OPCODES = {
+const MEMO_OPCODES = {
   0xfe: "Custom instruction (keccak256(userOp) commitment; executor delivers the userOp bytes)",
   0xff: "Memo field custom instruction (userOp inline in the memo)",
   0xe0: "Skip memo of a stuck XRPL transaction",
@@ -200,19 +200,18 @@ export function decodeInstruction(data: Hex) {
   const value = hexToBigInt(sliceHex(data, 2, 12));
   const entry = Object.entries(INSTRUCTIONS).find(([, d]) => d.id === id);
   if (!entry && !(id in LEGACY_INSTRUCTIONS)) throw new Error(`Unknown instruction id 0x${id.toString(16).padStart(2, "0")}.`);
-  const out: Record<string, unknown> = {
-    kind: "paymentReference",
+  return {
+    kind: "paymentReference" as const,
     instructionId: toHex(id, { size: 1 }),
     instruction: entry ? entry[0] : LEGACY_INSTRUCTIONS[id],
     description: entry ? entry[1].label : LEGACY_INSTRUCTIONS[id],
     walletId,
     value,
     valueUnit: entry ? entry[1].value : "lots",
+    ...(id === 0x01 ? { recipient: getAddress(sliceHex(data, 12, 32)) } : {}),
+    ...([0x00, 0x10, 0x20].includes(id) ? { agentVaultId: Number(hexToBigInt(sliceHex(data, 12, 14))) } : {}),
+    ...(id >= 0x10 ? { vaultId: Number(hexToBigInt(sliceHex(data, 14, 16))) } : {}),
   };
-  if (id === 0x01) out.recipient = getAddress(sliceHex(data, 12, 32));
-  if ([0x00, 0x10, 0x20].includes(id)) out.agentVaultId = Number(hexToBigInt(sliceHex(data, 12, 14)));
-  if (id >= 0x10) out.vaultId = Number(hexToBigInt(sliceHex(data, 14, 16)));
-  return out;
 }
 
 // ------------------------------------------------------------------ chain reads

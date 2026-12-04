@@ -1,8 +1,8 @@
 import { hexToString, isHex, pad, toHex, type Address, type Hex } from "viem";
-import { ftsoV2InterfaceAbi, iFastUpdatesConfigurationAbi } from "./abis.js";
-import { getPublicClient } from "./clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, type NetworkName } from "./config.js";
-import { getContractAddress } from "./registry.js";
+import { ftsoV2InterfaceAbi, iFastUpdatesConfigurationAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { DA_LAYER_API_KEY, getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getContractAddress } from "../core/registry.js";
 
 /** First byte of a feed id. Custom feeds (0x21) are deployed contracts and must be given by id. */
 export const FEED_CATEGORIES = { crypto: 1, forex: 2, commodity: 3, stock: 4 } as const;
@@ -55,14 +55,41 @@ export async function listFeeds(network: NetworkName) {
   return ids.map((id, index) => ({ index, ...decodeFeedId(id) })).filter((f) => !/^0x0+$/.test(f.feedId));
 }
 
+/** Splits feed ids into the ones configured on the network and the rest. */
+export async function splitSupportedFeeds(network: NetworkName, feedIds: Hex[]) {
+  const supported = new Set((await listFeeds(network)).map((f) => f.feedId.toLowerCase()));
+  return {
+    known: feedIds.filter((id) => supported.has(id.toLowerCase())),
+    unknown: feedIds.filter((id) => !supported.has(id.toLowerCase())),
+  };
+}
+
+export function unsupportedFeedsError(network: NetworkName, feedIds: Hex[]) {
+  const names = feedIds.map((id) => `${decodeFeedId(id).name} (${id})`).join(", ");
+  return new Error(`Not a block-latency feed on ${network}: ${names}. Use ftso_list_feeds to see supported feeds.`);
+}
+
 /** Throws a helpful error for feed ids that are not configured on the network. */
 export async function assertFeedsSupported(network: NetworkName, feedIds: Hex[]) {
-  const supported = new Set((await listFeeds(network)).map((f) => f.feedId.toLowerCase()));
-  const missing = feedIds.filter((id) => !supported.has(id.toLowerCase()));
-  if (missing.length) {
-    const names = missing.map((id) => `${decodeFeedId(id).name} (${id})`).join(", ");
-    throw new Error(`Not a block-latency feed on ${network}: ${names}. Use ftso_list_feeds to see supported feeds.`);
-  }
+  const { unknown } = await splitSupportedFeeds(network, feedIds);
+  if (unknown.length) throw unsupportedFeedsError(network, unknown);
+}
+
+/**
+ * Names of the FTSO feed ids (bytes21: category byte + name) found anywhere in a value, so raw contract output
+ * stays readable. Only ids with a known category and a printable name count.
+ */
+export function feedNamesIn(value: unknown): Record<string, string> {
+  const names: Record<string, string> = {};
+  const visit = (v: unknown): void => {
+    if (typeof v === "string" && /^0x[0-9a-fA-F]{42}$/.test(v)) {
+      const { name, category } = decodeFeedId(v as Hex);
+      if (!category.startsWith("0x") && /^[\x20-\x7e]+$/.test(name)) names[v] = name;
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (v && typeof v === "object") Object.values(v).forEach(visit);
+  };
+  visit(value);
+  return names;
 }
 
 /** Any funded-looking sender works: the balance is injected with a state override for the eth_call. */
@@ -93,7 +120,7 @@ export async function readFeeds(network: NetworkName, feedIds: Hex[]) {
   return { ftsoV2: ftso, fee, timestamp, values, decimals };
 }
 
-export interface AnchorFeed {
+interface AnchorFeed {
   body: { votingRoundId: number; id: Hex; value: number; turnoutBIPS: number; decimals: number };
   proof: Hex[];
 }

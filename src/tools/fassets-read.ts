@@ -1,9 +1,8 @@
-import type { McpServer } from "@modelcontextprotocol/server";
 import { formatUnits, zeroAddress, type Address } from "viem";
 import { z } from "zod";
-import { iAgentOwnerRegistryAbi, iAssetManagerAbi, iFAssetAbi, iMintingTagManagerAbi } from "../abis.js";
-import { getPublicClient } from "../clients.js";
-import { getNetworkConfig } from "../config.js";
+import { iAgentOwnerRegistryAbi, iAssetManagerAbi, iFAssetAbi, iMintingTagManagerAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig } from "../core/config.js";
 import {
   AGENT_STATUS,
   COLLATERAL_CLASS,
@@ -20,19 +19,22 @@ import {
   REDEMPTION_STATUS,
   splitPayment,
   toUBA,
-} from "../fassets.js";
-import { amount, bipsToPercent, handler } from "../format.js";
-import { getFAsset, listFAssets, type FAssetContext } from "../registry.js";
+} from "../protocols/fassets.js";
+import { amount, bipsToPercent } from "../core/format.js";
+import { getFAsset, listFAssets, type FAssetContext } from "../core/registry.js";
 import {
   addressParam,
+  amountOut,
   decimalAmountParam,
   fassetParam,
   hexParam,
+  networkOut,
   networkParam,
   optionalAddressParam,
   readAnnotations,
   uintParam,
 } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 
 async function context(network: Parameters<typeof getNetworkConfig>[0], fasset?: string) {
   const cfg = getNetworkConfig(network);
@@ -67,17 +69,44 @@ async function agentOwnerDetails(network: Parameters<typeof getNetworkConfig>[0]
   return { name, description, iconUrl, termsOfUseUrl };
 }
 
-export function registerFAssetsReadTools(server: McpServer) {
-  server.registerTool(
+const fassetSummaryOut = z.object({
+  symbol: z.string(),
+  name: z.string(),
+  decimals: z.number(),
+  assetManager: z.string(),
+  fAsset: z.string().describe("FAsset token address"),
+});
+
+const amountOrUnlimitedOut = z.union([amountOut, z.string().describe('"unlimited"')]);
+
+const rateWindowOut = z.object({
+  limit: amountOut,
+  used: amountOut,
+  remaining: amountOut,
+  maxWithoutDelay: amountOut,
+  windowStart: z.string().nullable(),
+  resetsAt: z.string().nullable(),
+});
+
+const structOut = (what: string) =>
+  z.record(z.string(), z.unknown()).describe(`${what} struct as returned by the contract; integers are decimal strings`);
+
+export function registerFAssetsReadTools(tools: ToolList) {
+  defineTool(
+    tools,
     "fassets_list",
     {
       title: "List FAssets",
       description:
         "List all FAssets deployed on a network (via AssetManagerController.getAssetManagers), with AssetManager and token addresses, supply and pause state.",
       inputSchema: z.object({ network: networkParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        fassets: z.array(fassetSummaryOut.extend({ totalSupply: amountOut, mintingPaused: z.boolean(), emergencyPauseLevel: z.string() })),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network }) => {
+    async ({ network }) => {
       const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const fassets = await listFAssets(cfg.name);
@@ -97,19 +126,33 @@ export function registerFAssetsReadTools(server: McpServer) {
         }),
       );
       return { network: cfg.name, fassets: rows };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_info",
     {
       title: "Get FAsset info",
       description:
         "Overview of one FAsset: AssetManager and token addresses (resolved via FlareContractRegistry → AssetManager<SYMBOL> → fAsset()), lot size, total supply, minting cap, pause state and key fees.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
+      outputSchema: fassetSummaryOut.extend({
+        network: networkOut,
+        assetManagerController: z.string(),
+        underlying: z.object({ symbol: z.string(), decimals: z.number() }),
+        lotSize: amountOut,
+        totalSupply: amountOut,
+        mintingCap: amountOrUnlimitedOut,
+        mintingPaused: z.boolean(),
+        emergencyPause: z.object({ level: z.string(), until: z.string().nullable() }),
+        redemptionFee: z.string(),
+        collateralReservationFee: z.string(),
+        currentUnderlyingBlock: z.object({ number: z.string(), timestamp: z.string().nullable() }),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset }) => {
+    async ({ network, fasset }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const [settings, totalSupply, mintingPaused, pauseLevel, pausedUntil, controller, currentBlock] = await Promise.all([
         client.readContract({ ...am, functionName: "getSettings" }),
@@ -135,19 +178,21 @@ export function registerFAssetsReadTools(server: McpServer) {
         collateralReservationFee: bipsToPercent(settings.collateralReservationFeeBIPS),
         currentUnderlyingBlock: { number: currentBlock[0], timestamp: isoTime(currentBlock[1]) },
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_settings",
     {
       title: "Get FAsset settings",
       description:
         "Full AssetManager getSettings() struct for an FAsset (lot size, decimals, collateral ratios, fees, timings, linked contracts).",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
+      outputSchema: fassetSummaryOut.extend({ network: networkOut, lotSize: amountOut, settings: structOut("AssetManager.getSettings()") }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset }) => {
+    async ({ network, fasset }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const settings = await client.readContract({ ...am, functionName: "getSettings" });
       return {
@@ -156,18 +201,36 @@ export function registerFAssetsReadTools(server: McpServer) {
         lotSize: fmt(settings.lotSizeAMG * settings.assetMintingGranularityUBA),
         settings,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_collateral_types",
     {
       title: "Get collateral types",
       description: "Collateral types accepted by an FAsset's agents (vault stablecoins and pool WNat), with minimum collateral ratios.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        collateralTypes: z.array(
+          z.object({
+            class: z.string().describe("POOL or VAULT"),
+            token: z.string(),
+            decimals: z.string(),
+            tokenFtsoSymbol: z.string(),
+            assetFtsoSymbol: z.string(),
+            directPricePair: z.boolean(),
+            minCollateralRatio: z.string(),
+            safetyMinCollateralRatio: z.string(),
+            validUntil: z.string().nullable(),
+          }),
+        ),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset }) => {
+    async ({ network, fasset }) => {
       const { cfg, ctx, client, am } = await context(network, fasset);
       const types = await client.readContract({ ...am, functionName: "getCollateralTypes" });
       return {
@@ -185,10 +248,11 @@ export function registerFAssetsReadTools(server: McpServer) {
           validUntil: t.validUntil === 0n ? null : isoTime(t.validUntil),
         })),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_list_agents",
     {
       title: "List FAsset agents",
@@ -202,20 +266,43 @@ export function registerFAssetsReadTools(server: McpServer) {
         limit: z.number().int().min(1).max(500).optional().describe("Max agents to return (default 100)"),
         withNames: z.boolean().optional().describe("Also resolve agent names from AgentOwnerRegistry (default true)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        total: z.string(),
+        lotSize: amountOut.optional().describe("One lot; free collateral in the underlying asset = freeCollateralLots × lotSize"),
+        agents: z
+          .array(
+            z.union([
+              z.string(),
+              z.object({
+                agentVault: z.string(),
+                ownerManagementAddress: z.string(),
+                name: z.string().optional(),
+                status: z.string(),
+                mintingFee: z.string(),
+                feeBIPS: z.string(),
+                freeCollateralLots: z.string(),
+                mintingVaultCollateralRatio: z.string(),
+                mintingPoolCollateralRatio: z.string(),
+              }),
+            ]),
+          )
+          .describe("Available agents, or agent vault addresses with all=true"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, all, start = 0, limit = 100, withNames = true }) => {
-      const { cfg, ctx, client, am } = await context(network, fasset);
+    async ({ network, fasset, all, start = 0, limit = 100, withNames = true }) => {
+      const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const end = BigInt(start + limit);
       if (all) {
         const [agents, total] = await client.readContract({ ...am, functionName: "getAllAgents", args: [BigInt(start), end] });
         return { network: cfg.name, fasset: ctx.symbol, total, agents };
       }
-      const [agents, total] = await client.readContract({
-        ...am,
-        functionName: "getAvailableAgentsDetailedList",
-        args: [BigInt(start), end],
-      });
+      const [[agents, total], settings] = await Promise.all([
+        client.readContract({ ...am, functionName: "getAvailableAgentsDetailedList", args: [BigInt(start), end] }),
+        client.readContract({ ...am, functionName: "getSettings" }),
+      ]);
       const rows = await Promise.all(
         agents.map(async (a) => ({
           agentVault: a.agentVault,
@@ -229,20 +316,44 @@ export function registerFAssetsReadTools(server: McpServer) {
           mintingPoolCollateralRatio: bipsToPercent(a.mintingPoolCollateralRatioBIPS),
         })),
       );
-      return { network: cfg.name, fasset: ctx.symbol, total, agents: rows };
-    }),
+      return {
+        network: cfg.name,
+        fasset: ctx.symbol,
+        total,
+        lotSize: fmt(settings.lotSizeAMG * settings.assetMintingGranularityUBA),
+        agents: rows,
+      };
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_agent_info",
     {
       title: "Get agent info",
       description:
         "Detailed state of an agent vault (status, collateral, ratios, minted/redeeming amounts, underlying address) plus owner name/description/icon/terms from AgentOwnerRegistry.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam, agentVault: addressParam("Agent vault address") }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        agentVault: z.string(),
+        owner: z.object({ name: z.string(), description: z.string(), iconUrl: z.string(), termsOfUseUrl: z.string() }),
+        status: z.string(),
+        underlyingAddress: z.string(),
+        publiclyAvailable: z.boolean(),
+        mintingFee: z.string(),
+        freeCollateralLots: z.string(),
+        vaultCollateralRatio: z.string(),
+        poolCollateralRatio: z.string(),
+        minted: amountOut,
+        reserved: amountOut,
+        redeeming: amountOut,
+        info: structOut("AssetManager.getAgentInfo()"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, agentVault }) => {
+    async ({ network, fasset, agentVault }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const info = await client.readContract({ ...am, functionName: "getAgentInfo", args: [agentVault] });
       const owner = await agentOwnerDetails(cfg.name, ctx, info.ownerManagementAddress);
@@ -263,19 +374,49 @@ export function registerFAssetsReadTools(server: McpServer) {
         redeeming: fmt(info.redeemingUBA),
         info,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_minting_info",
     {
       title: "Get minting info (Core Vault)",
       description:
         "Everything needed to mint via the Core Vault (the standard XRP minting path): XRPL payment address, minting/executor fees, live hourly/daily rate-limit windows, large-mint threshold, minting cap headroom, MintingTagManager address. Rate-limit windows are replayed off-chain so values are current.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        blockNumber: z.string(),
+        blockTime: z.string().nullable(),
+        mintingPaused: z.boolean(),
+        coreVaultPaymentAddress: z.string().describe("XRPL address to pay for minting"),
+        fees: z.object({
+          mintingFee: z.string(),
+          mintingFeeBIPS: z.string(),
+          minimumMintingFee: amountOut,
+          executorFee: amountOut,
+          feeReceiver: z.string(),
+        }),
+        othersCanExecuteAfterSeconds: z.string(),
+        rateLimits: z.object({
+          hourly: rateWindowOut,
+          daily: rateWindowOut,
+          largeMintingThreshold: amountOut,
+          largeMintingDelaySeconds: z.string(),
+          governanceUnblockedBefore: z.string().nullable(),
+        }),
+        mintingCap: amountOrUnlimitedOut,
+        mintingCapHeadroom: amountOrUnlimitedOut,
+        maxImmediateMint: amountOut.describe("Largest mint that executes without delay"),
+        mintingTagManager: z.string(),
+        smartAccountManager: z.string().nullable(),
+        memoFormats: z.object({ recipientOnly: z.string(), withExecutor: z.string() }),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset }) => {
+    async ({ network, fasset }) => {
       const { cfg, ctx, fmt } = await context(network, fasset);
       const p = await readMintingParams(cfg.name, ctx);
       const win = (w: typeof p.hourly) => ({
@@ -318,10 +459,11 @@ export function registerFAssetsReadTools(server: McpServer) {
           withExecutor: "0x4642505266410021 + <20-byte recipient> + <20-byte executor> (48 bytes)",
         },
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_prepare_minting_payment",
     {
       title: "Prepare minting payment (Core Vault)",
@@ -335,9 +477,32 @@ export function registerFAssetsReadTools(server: McpServer) {
         grossAmount: decimalAmountParam('Gross underlying amount you will pay, e.g. "10.5" (fees are deducted)').optional(),
         executor: optionalAddressParam("Restrict execution to this executor (uses the 48-byte memo). Omit to let anyone execute."),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        recipient: z.string(),
+        payment: z
+          .object({
+            destination: z.string().describe("Core Vault XRPL address"),
+            amount: amountOut,
+            amountDrops: z.string(),
+            memoData: z.string(),
+            alternative: z.string(),
+          })
+          .describe("XRPL payment for the user to sign. This server does not submit it."),
+        split: z.object({ mintingFee: amountOut, executorFee: amountOut, minted: amountOut }),
+        preflight: z.object({
+          outcome: z.string().describe("immediate, delayed or reverts"),
+          reason: z.string().optional(),
+          event: z.string().optional(),
+          executionAllowedAt: z.string().nullable().optional(),
+        }),
+        nextSteps: z.array(z.string()),
+        warnings: z.array(z.string()),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, recipient, netAmount, grossAmount, executor }) => {
+    async ({ network, fasset, recipient, netAmount, grossAmount, executor }) => {
       if (!netAmount === !grossAmount) throw new Error("Provide exactly one of netAmount or grossAmount.");
       const { cfg, ctx, fmt } = await context(network, fasset);
       const p = await readMintingParams(cfg.name, ctx);
@@ -380,10 +545,11 @@ export function registerFAssetsReadTools(server: McpServer) {
         ],
         warnings,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_encode_minting_memo",
     {
       title: "Encode minting memo",
@@ -393,19 +559,21 @@ export function registerFAssetsReadTools(server: McpServer) {
         recipient: addressParam("Flare address that will receive the FAssets"),
         executor: optionalAddressParam("Executor allowed to finalize (48-byte format). Zero address = anyone."),
       }),
+      outputSchema: z.object({ memoData: z.string(), lengthBytes: z.number(), format: z.string() }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    handler(async ({ recipient, executor }) => {
+    async ({ recipient, executor }) => {
       const memo = encodeMintingMemo(recipient, executor);
       return {
         memoData: memo,
         lengthBytes: (memo.length - 2) / 2,
         format: executor ? "DIRECT_MINTING_EX (48 bytes)" : "DIRECT_MINTING (32 bytes)",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_minting_status",
     {
       title: "Get minting status",
@@ -416,9 +584,18 @@ export function registerFAssetsReadTools(server: McpServer) {
         fasset: fassetParam,
         transactionId: hexParam("XRPL transaction hash as 0x-prefixed bytes32"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        transactionId: z.string(),
+        delayState: z.string().describe("NotDelayed, Delayed or Released"),
+        executionAllowedAt: z.string().nullable(),
+        delayStartedAt: z.string().nullable(),
+        note: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, transactionId }) => {
+    async ({ network, fasset, transactionId }) => {
       const { cfg, ctx, client, am } = await context(network, fasset);
       const [state, allowedAt, startedAt] = await client.readContract({
         ...am,
@@ -434,10 +611,11 @@ export function registerFAssetsReadTools(server: McpServer) {
         delayStartedAt: isoTime(startedAt),
         note: "NotDelayed means either not yet executed or executed without delay; check DirectMintingExecuted events or the recipient balance to confirm.",
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_minting_tags",
     {
       title: "Get minting tags",
@@ -449,9 +627,25 @@ export function registerFAssetsReadTools(server: McpServer) {
         tagId: uintParam("Tag id to inspect").optional(),
         owner: optionalAddressParam("List tags owned by this address"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        mintingTagManager: z.string(),
+        reservationFee: amountOut,
+        nextAvailableTag: z.string(),
+        tags: z.array(
+          z.object({
+            tagId: z.string(),
+            owner: z.string(),
+            mintingRecipient: z.string(),
+            allowedExecutor: z.string().describe('Executor address, or "anyone"'),
+            pendingExecutorChange: z.object({ newExecutor: z.string(), activeAfter: z.string().nullable() }).nullable(),
+          }),
+        ),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, tagId, owner }) => {
+    async ({ network, fasset, tagId, owner }) => {
       const { cfg, ctx, client, am } = await context(network, fasset);
       const tm = {
         address: await client.readContract({ ...am, functionName: "getMintingTagManager" }),
@@ -487,10 +681,11 @@ export function registerFAssetsReadTools(server: McpServer) {
         nextAvailableTag,
         tags: await Promise.all(tags.map(describe)),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_collateral_reservation",
     {
       title: "Get collateral reservation",
@@ -502,18 +697,46 @@ export function registerFAssetsReadTools(server: McpServer) {
         collateralReservationId: uintParam("Collateral reservation id").optional(),
         lots: uintParam("Quote the reservation fee for this many lots").optional(),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        collateralReservationFee: z.object({ lots: z.string(), fee: amountOut }).optional(),
+        reservation: z
+          .object({
+            collateralReservationId: z.string(),
+            agentVault: z.string(),
+            minter: z.string(),
+            paymentAddress: z.string(),
+            paymentReference: z.string(),
+            valueUBA: z.string(),
+            mintingFeeUBA: z.string(),
+            reservationFeeNatWei: z.string(),
+            poolFeeShareBIPS: z.number(),
+            firstUnderlyingBlock: z.string(),
+            lastUnderlyingBlock: z.string(),
+            lastUnderlyingTimestamp: z.string(),
+            executor: z.string(),
+            executorFeeNatWei: z.string(),
+            status: z.string(),
+            value: amountOut,
+            mintingFee: amountOut,
+            totalToPay: amountOut,
+            lastUnderlyingTime: z.string().nullable(),
+          })
+          .optional(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, collateralReservationId, lots }) => {
+    async ({ network, fasset, collateralReservationId, lots }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
-      const out: Record<string, unknown> = { network: cfg.name, fasset: ctx.symbol };
-      if (lots !== undefined) {
+      if (lots === undefined && collateralReservationId === undefined) throw new Error("Provide collateralReservationId and/or lots.");
+      const quote = async (lots: bigint) => {
         const fee = await client.readContract({ ...am, functionName: "collateralReservationFee", args: [lots] });
-        out.collateralReservationFee = { lots, fee: amount(fee, 18, cfg.chain.nativeCurrency.symbol) };
-      }
-      if (collateralReservationId !== undefined) {
-        const r = await client.readContract({ ...am, functionName: "collateralReservationInfo", args: [collateralReservationId] });
-        out.reservation = {
+        return { lots, fee: amount(fee, 18, cfg.chain.nativeCurrency.symbol) };
+      };
+      const reservation = async (id: bigint) => {
+        const r = await client.readContract({ ...am, functionName: "collateralReservationInfo", args: [id] });
+        return {
           ...r,
           status: label(COLLATERAL_RESERVATION_STATUS, r.status),
           value: fmt(r.valueUBA),
@@ -521,13 +744,18 @@ export function registerFAssetsReadTools(server: McpServer) {
           totalToPay: fmt(r.valueUBA + r.mintingFeeUBA),
           lastUnderlyingTime: isoTime(r.lastUnderlyingTimestamp),
         };
-      }
-      if (lots === undefined && collateralReservationId === undefined) throw new Error("Provide collateralReservationId and/or lots.");
-      return out;
-    }),
+      };
+      return {
+        network: cfg.name,
+        fasset: ctx.symbol,
+        ...(lots !== undefined ? { collateralReservationFee: await quote(lots) } : {}),
+        ...(collateralReservationId !== undefined ? { reservation: await reservation(collateralReservationId) } : {}),
+      };
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_redemption_info",
     {
       title: "Get redemption info",
@@ -541,9 +769,46 @@ export function registerFAssetsReadTools(server: McpServer) {
         fasset: fassetParam,
         address: optionalAddressParam("Redeemer address: include its FAsset balance and the amount it can redeem now"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        redeemableNow: z
+          .object({
+            source: z.string(),
+            maxInOneRedeemCall: z.object({ amount: amountOut, lots: z.string(), maxRedeemedTickets: z.number() }),
+            totalInQueue: amountOut,
+            tickets: z.number(),
+            agents: z.number(),
+            note: z.string().optional(),
+          })
+          .describe("Redemption-queue capacity, not the Core Vault balance"),
+        redeemer: z
+          .object({
+            address: z.string(),
+            balance: amountOut,
+            redeemableNow: z.object({ amount: amountOut, lots: z.string(), limitedBy: z.string() }),
+            coreVaultRedemption: z.object({ lots: z.string(), amount: amountOut, note: z.string().optional() }),
+          })
+          .optional(),
+        lotSize: amountOut,
+        minimumRedeemAmount: amountOut,
+        redemptionFee: z.string(),
+        redeemWithTagSupported: z.boolean(),
+        underlyingSecondsForPayment: z.string(),
+        redemptionPaymentExtensionSeconds: z.string(),
+        redemptionDefaultFactorVaultCollateral: z.string(),
+        coreVaultRedemption: z.object({
+          note: z.string(),
+          availableImmediately: amountOut,
+          availableTotal: amountOut,
+          minimumRedeemLots: z.string(),
+          minimumRedeemAmount: amountOut,
+          redemptionFee: z.string(),
+        }),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, address }) => {
+    async ({ network, fasset, address }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const [settings, minimumRedeem, withTag, cvMinLots, cvFee, extension, [cvImmediate, cvTotal], queue, balance] = await Promise.all([
         client.readContract({ ...am, functionName: "getSettings" }),
@@ -559,12 +824,12 @@ export function registerFAssetsReadTools(server: McpServer) {
       const lotSizeUBA = queue.lotSizeUBA;
       const cvMinimumUBA = cvMinLots * lotSizeUBA;
 
-      let redeemer: Record<string, unknown> | undefined;
-      if (address && balance !== undefined) {
+      const redeemer = (() => {
+        if (!address || balance === undefined) return undefined;
         const viaAgentsUBA = balance < queue.perCallUBA ? balance : queue.perCallUBA;
         const lotsByBalance = balance / lotSizeUBA;
         const viaCoreVaultLots = lotsByBalance < cvImmediate / lotSizeUBA ? lotsByBalance : cvImmediate / lotSizeUBA;
-        redeemer = {
+        return {
           address,
           balance: fmt(balance),
           redeemableNow: {
@@ -580,7 +845,7 @@ export function registerFAssetsReadTools(server: McpServer) {
               : {}),
           },
         };
-      }
+      })();
 
       return {
         network: cfg.name,
@@ -610,18 +875,45 @@ export function registerFAssetsReadTools(server: McpServer) {
           redemptionFee: bipsToPercent(cvFee),
         },
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_redemption_request",
     {
       title: "Get redemption request",
       description: "Status and details of a redemption request (agent, payment address & reference, value, fee, deadlines).",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam, redemptionRequestId: uintParam("Redemption request id") }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        redemptionRequestId: z.string(),
+        status: z.string(),
+        agentVault: z.string(),
+        redeemer: z.string(),
+        paymentAddress: z.string().describe("Underlying address the agent pays"),
+        paymentReference: z.string(),
+        valueUBA: z.string(),
+        feeUBA: z.string(),
+        poolFeeShareBIPS: z.number(),
+        firstUnderlyingBlock: z.string(),
+        lastUnderlyingBlock: z.string(),
+        lastUnderlyingTimestamp: z.string(),
+        timestamp: z.string(),
+        poolSelfClose: z.boolean(),
+        transferToCoreVault: z.boolean(),
+        executor: z.string(),
+        executorFeeNatWei: z.string(),
+        value: amountOut,
+        fee: amountOut,
+        agentPays: amountOut,
+        requestedAt: z.string().nullable(),
+        lastUnderlyingTime: z.string().nullable(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, redemptionRequestId }) => {
+    async ({ network, fasset, redemptionRequestId }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const r = await client.readContract({ ...am, functionName: "redemptionRequestInfo", args: [redemptionRequestId] });
       return {
@@ -635,10 +927,11 @@ export function registerFAssetsReadTools(server: McpServer) {
         requestedAt: isoTime(r.timestamp),
         lastUnderlyingTime: isoTime(r.lastUnderlyingTimestamp),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_redemption_queue",
     {
       title: "Get redemption queue",
@@ -651,9 +944,15 @@ export function registerFAssetsReadTools(server: McpServer) {
         firstTicketId: uintParam("Ticket id to start from (0 = head of queue)").optional(),
         pageSize: z.number().int().min(1).max(100).optional().describe("Tickets per page (default 20)"),
       }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        tickets: z.array(z.object({ ticketId: z.string(), agentVault: z.string(), value: amountOut })),
+        nextTicketId: z.string().nullable().describe("Pass as firstTicketId for the next page"),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, agentVault, firstTicketId = 0n, pageSize = 20 }) => {
+    async ({ network, fasset, agentVault, firstTicketId = 0n, pageSize = 20 }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
       const [queue, next] = agentVault
         ? await client.readContract({ ...am, functionName: "agentRedemptionQueue", args: [agentVault, firstTicketId, BigInt(pageSize)] })
@@ -664,21 +963,35 @@ export function registerFAssetsReadTools(server: McpServer) {
         tickets: queue.map((t) => ({ ticketId: t.redemptionTicketId, agentVault: t.agentVault, value: fmt(t.ticketValueUBA) })),
         nextTicketId: next === 0n ? null : next,
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_core_vault_info",
     {
       title: "Get Core Vault info",
       description:
         "Core Vault parameters for an FAsset: manager contract, available amount, donation tag, transfer/redemption fees, minimum amount left and time extensions.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam }),
+      outputSchema: z.object({
+        network: networkOut,
+        fasset: z.string(),
+        coreVaultManager: z.string(),
+        coreVaultUnderlyingAddress: z.string(),
+        coreVaultNativeAddress: z.string(),
+        availableForRedemption: z.object({ immediately: amountOut, total: amountOut }),
+        donationTag: z.string(),
+        minimumAmountLeft: z.string(),
+        transferDefaultPenalty: z.string(),
+        transferTimeExtensionSeconds: z.string(),
+        minimumRedeemLots: z.string(),
+        redemptionFee: z.string(),
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset }) => {
+    async ({ network, fasset }) => {
       const { cfg, ctx, client, am, fmt } = await context(network, fasset);
-      const r = (functionName: string) => client.readContract({ ...am, functionName } as never) as Promise<bigint & string>;
       const [
         [immediatelyAvailable, totalAvailable],
         manager,
@@ -692,15 +1005,15 @@ export function registerFAssetsReadTools(server: McpServer) {
         paymentAddress,
       ] = await Promise.all([
         client.readContract({ ...am, functionName: "coreVaultAvailableAmount" }),
-        r("getCoreVaultManager"),
-        r("getCoreVaultDonationTag"),
-        r("getCoreVaultMinimumAmountLeftBIPS"),
-        r("getCoreVaultTransferDefaultPenaltyBIPS"),
-        r("getCoreVaultTransferTimeExtensionSeconds"),
-        r("getCoreVaultMinimumRedeemLots"),
-        r("getCoreVaultRedemptionFeeBIPS"),
-        r("getCoreVaultNativeAddress"),
-        r("directMintingPaymentAddress"),
+        client.readContract({ ...am, functionName: "getCoreVaultManager" }),
+        client.readContract({ ...am, functionName: "getCoreVaultDonationTag" }),
+        client.readContract({ ...am, functionName: "getCoreVaultMinimumAmountLeftBIPS" }),
+        client.readContract({ ...am, functionName: "getCoreVaultTransferDefaultPenaltyBIPS" }),
+        client.readContract({ ...am, functionName: "getCoreVaultTransferTimeExtensionSeconds" }),
+        client.readContract({ ...am, functionName: "getCoreVaultMinimumRedeemLots" }),
+        client.readContract({ ...am, functionName: "getCoreVaultRedemptionFeeBIPS" }),
+        client.readContract({ ...am, functionName: "getCoreVaultNativeAddress" }),
+        client.readContract({ ...am, functionName: "directMintingPaymentAddress" }),
       ]);
       return {
         network: cfg.name,
@@ -710,24 +1023,28 @@ export function registerFAssetsReadTools(server: McpServer) {
         coreVaultNativeAddress: nativeAddress,
         availableForRedemption: { immediately: fmt(immediatelyAvailable), total: fmt(totalAvailable) },
         donationTag,
-        minimumAmountLeft: bipsToPercent(BigInt(minLeft)),
-        transferDefaultPenalty: bipsToPercent(BigInt(transferFee)),
+        minimumAmountLeft: bipsToPercent(minLeft),
+        transferDefaultPenalty: bipsToPercent(transferFee),
         transferTimeExtensionSeconds: extension,
         minimumRedeemLots: minRedeemLots,
-        redemptionFee: bipsToPercent(BigInt(redemptionFee)),
+        redemptionFee: bipsToPercent(redemptionFee),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "fassets_get_balance",
     {
       title: "Get FAsset balance",
       description: "FAsset token balance (and native FLR/SGB balance) of an address.",
       inputSchema: z.object({ network: networkParam, fasset: fassetParam, address: addressParam("Account address") }),
+      outputSchema: z
+        .looseObject({ network: networkOut, address: z.string() })
+        .describe("Plus one { raw, formatted } amount per symbol: the FAsset (e.g. FXRP) and the native token (e.g. FLR)"),
       annotations: readAnnotations,
     },
-    handler(async ({ network, fasset, address }) => {
+    async ({ network, fasset, address }) => {
       const { cfg, ctx, client, fmt } = await context(network, fasset);
       const [balance, native] = await Promise.all([
         client.readContract({ address: ctx.fAsset, abi: iFAssetAbi, functionName: "balanceOf", args: [address] }),
@@ -739,6 +1056,6 @@ export function registerFAssetsReadTools(server: McpServer) {
         [ctx.symbol]: fmt(balance),
         [cfg.chain.nativeCurrency.symbol]: amount(native, 18, cfg.chain.nativeCurrency.symbol),
       };
-    }),
+    },
   );
 }

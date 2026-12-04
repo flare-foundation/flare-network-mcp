@@ -6,10 +6,6 @@ export function toJson(value: unknown, indent = 2): string {
   return JSON.stringify(value, (_key, v) => (typeof v === "bigint" ? v.toString() : v), indent);
 }
 
-export function ok(data: unknown): CallToolResult {
-  return { content: [{ type: "text", text: toJson(data) }] };
-}
-
 /** Human-readable error text, including decoded custom revert errors (e.g. "InvalidRequestId()"). */
 export function describeError(error: unknown): string {
   if (!(error instanceof BaseError)) return error instanceof Error ? error.message : String(error);
@@ -18,23 +14,16 @@ export function describeError(error: unknown): string {
     const args = reverted.data.args?.length ? toJson(reverted.data.args).replace(/\s+/g, " ") : "";
     return `${error.shortMessage.replace(/\.$/, "")} with custom error ${reverted.data.errorName}(${args.replace(/^\[|\]$/g, "")})`;
   }
+  // An error not in the ABI: viem puts its selector on a second line, which one-line callers would drop.
+  const signature = (reverted as { signature?: string } | null)?.signature;
+  if (signature)
+    return `${error.shortMessage.split("\n")[0].replace(/ with the following signature:$/, "")} with unknown custom error ${signature}`;
   const details = error.details && error.details !== error.shortMessage ? `\n${error.details}` : "";
   return error.shortMessage + details;
 }
 
 export function fail(error: unknown): CallToolResult {
   return { content: [{ type: "text", text: `Error: ${describeError(error)}` }], isError: true };
-}
-
-/** Wraps a tool handler so thrown errors become MCP tool errors instead of protocol errors. */
-export function handler<A>(fn: (args: A) => Promise<unknown>) {
-  return async (args: A): Promise<CallToolResult> => {
-    try {
-      return ok(await fn(args));
-    } catch (error) {
-      return fail(error);
-    }
-  };
 }
 
 /** A raw integer amount together with its human-readable form. */

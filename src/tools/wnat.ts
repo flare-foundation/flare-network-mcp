@@ -1,21 +1,24 @@
-import type { McpServer } from "@modelcontextprotocol/server";
-import { parseEther, type Address } from "viem";
-import { wNatAbi } from "../abis.js";
-import { getAccount, getPublicClient } from "../clients.js";
-import { getNetworkConfig, type NetworkName } from "../config.js";
-import { amount, handler } from "../format.js";
-import { getContractAddress } from "../registry.js";
-import { writeContract } from "../tx.js";
+import { parseEther } from "viem";
+import { wNatAbi } from "../core/abis.js";
+import { getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { amount } from "../core/format.js";
+import { getContractAddress } from "../core/registry.js";
+import { writeContract } from "../core/tx.js";
 import {
   addressParam,
+  amountOut,
   decimalAmountParam,
   fromParam,
+  networkOut,
   networkParam,
   optionalAddressParam,
+  preparedTxOut,
   readAnnotations,
   txAnnotations,
   unsignedTxSentence,
 } from "./common.js";
+import { defineTool, type ToolList } from "./define.js";
 import { z } from "zod";
 
 /** WNat address plus the native and wrapped symbols (FLR/WFLR, SGB/WSGB, C2FLR/WC2FLR, …). */
@@ -26,8 +29,9 @@ export async function wNatContext(network: NetworkName | undefined) {
   return { cfg, address, symbol, native: cfg.chain.nativeCurrency.symbol, wnat: { address, abi: wNatAbi } as const };
 }
 
-export function registerWNatTools(server: McpServer) {
-  server.registerTool(
+export function registerWNatTools(tools: ToolList) {
+  defineTool(
+    tools,
     "wnat_get_balance",
     {
       title: "Wrapped native: balances",
@@ -35,9 +39,18 @@ export function registerWNatTools(server: McpServer) {
         "Native (FLR/SGB/C2FLR) and wrapped (WFLR/WSGB/WC2FLR) balances of an address, plus WNat total supply. " +
         "Wrapped tokens are needed for FTSO delegation and governance vote power; use delegation_get_status for delegations.",
       inputSchema: z.object({ network: networkParam, address: addressParam("Account address") }),
+      outputSchema: z.object({
+        network: networkOut,
+        address: z.string(),
+        wNat: z.string().describe("WNat contract address"),
+        native: amountOut,
+        wrapped: amountOut,
+        total: amountOut.describe("Native plus wrapped"),
+        wNatTotalSupply: amountOut,
+      }),
       annotations: readAnnotations,
     },
-    handler(async ({ network, address }) => {
+    async ({ network, address }) => {
       const { cfg, address: wnat, symbol, native, wnat: c } = await wNatContext(network);
       const client = getPublicClient(cfg.name);
       const [nativeBalance, wrapped, totalSupply] = await Promise.all([
@@ -54,10 +67,11 @@ export function registerWNatTools(server: McpServer) {
         total: amount(nativeBalance + wrapped, 18, native),
         wNatTotalSupply: amount(totalSupply, 18, symbol),
       };
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "wnat_build_wrap",
     {
       title: "Build wrap transaction",
@@ -70,20 +84,20 @@ export function registerWNatTools(server: McpServer) {
         recipient: optionalAddressParam("Credit the wrapped tokens to this address instead of the sender (depositTo)"),
         from: fromParam,
       }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, amount: amountStr, recipient, from }) => {
+    async ({ network, amount: amountStr, recipient, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
       const value = parseEther(amountStr);
       if (value === 0n) throw new Error("Amount must be greater than 0.");
-      const sender = getAccount()?.address ?? from;
       const summary: Record<string, unknown> = {
         wrap: amount(value, 18, native),
         receive: amount(value, 18, symbol),
-        recipient: recipient ?? sender ?? "sender",
+        recipient: recipient ?? from ?? "sender",
       };
-      if (sender) {
-        const balance = await getPublicClient(cfg.name).getBalance({ address: sender });
+      if (from) {
+        const balance = await getPublicClient(cfg.name).getBalance({ address: from });
         summary.nativeBalance = amount(balance, 18, native);
         if (balance <= value) summary.warning = `Wrapping leaves no ${native} for gas.`;
       }
@@ -91,10 +105,11 @@ export function registerWNatTools(server: McpServer) {
       return recipient
         ? writeContract({ ...common, functionName: "depositTo", args: [recipient] })
         : writeContract({ ...common, functionName: "deposit", args: [] });
-    }),
+    },
   );
 
-  server.registerTool(
+  defineTool(
+    tools,
     "wnat_build_unwrap",
     {
       title: "Build unwrap transaction",
@@ -106,14 +121,12 @@ export function registerWNatTools(server: McpServer) {
         amount: decimalAmountParam('Wrapped amount to unwrap, e.g. "100". Omit to unwrap the whole balance of the sender.').optional(),
         from: fromParam,
       }),
+      outputSchema: preparedTxOut,
       annotations: txAnnotations,
     },
-    handler(async ({ network, amount: amountStr, from }) => {
+    async ({ network, amount: amountStr, from }) => {
       const { cfg, address, symbol, native, wnat } = await wNatContext(network);
-      const sender: Address | undefined = getAccount()?.address ?? from;
-      const balance = sender
-        ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "balanceOf", args: [sender] })
-        : undefined;
+      const balance = from ? await getPublicClient(cfg.name).readContract({ ...wnat, functionName: "balanceOf", args: [from] }) : undefined;
       let value: bigint;
       if (amountStr) value = parseEther(amountStr);
       else if (balance !== undefined) value = balance;
@@ -133,6 +146,6 @@ export function registerWNatTools(server: McpServer) {
           ...(balance !== undefined && balance < value ? { warning: `Balance is lower than the amount to unwrap.` } : {}),
         },
       });
-    }),
+    },
   );
 }

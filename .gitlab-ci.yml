@@ -7,6 +7,8 @@ default:
 variables:
   # The pnpm lint job otherwise runs lint:check and format:check.
   LINT_PNPM_COMMANDS: pnpm typecheck
+  LINT_PNPM_TAGS: flarenetwork-md
+  DOCKER_BUILD_TAGS: flarenetwork-md
 
 include:
   - component: gitlab.com/flarenetwork/ci-components-private/component@2
@@ -14,7 +16,9 @@ include:
 # Live read-only end-to-end checks. The included component supplies the lint job.
 e2e:
   stage: test
-  image: node:22
+  image: node:24
+  tags:
+    - flarenetwork-md
   timeout: 10m
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
@@ -34,6 +38,7 @@ e2e:
     - pnpm install --frozen-lockfile
     - pnpm run typecheck
     - pnpm run build
+    - pnpm run test:unit
     - pnpm run test:e2e
   artifacts:
     when: always

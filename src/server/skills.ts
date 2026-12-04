@@ -3,7 +3,7 @@ import { type Skill, SkillCatalog } from "@modelcontextprotocol/server/ext/skill
 import { nodeSkillFiles } from "@modelcontextprotocol/server/ext/skills/node";
 
 /** A skill's SKILL.md, also served as the prompt of the same name. */
-export interface Workflow {
+interface Workflow {
   name: string;
   title: string;
   description: string;
@@ -11,7 +11,7 @@ export interface Workflow {
   body: string;
 }
 
-const SKILLS_DIR = fileURLToPath(new URL("../skills", import.meta.url));
+const SKILLS_DIR = fileURLToPath(new URL("../../skills", import.meta.url));
 const files = nodeSkillFiles(SKILLS_DIR);
 const warn = (message: string) => console.error(`Warning: ${message}`);
 

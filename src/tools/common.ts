@@ -1,6 +1,6 @@
 import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 import { z } from "zod";
-import { NETWORKS } from "../config.js";
+import { NETWORKS } from "../core/config.js";
 
 export const networkParam = z
   .enum(NETWORKS)
@@ -48,9 +48,7 @@ export const uintParam = (description: string) =>
     })
     .describe(description);
 
-export const fromParam = optionalAddressParam(
-  "Address to simulate the transaction from (your wallet address).",
-);
+export const fromParam = optionalAddressParam("Address to simulate the transaction from (your wallet address).");
 
 export const decimalAmountParam = (description: string) =>
   z
@@ -77,3 +75,39 @@ export const readAnnotations = { readOnlyHint: true, openWorldHint: true } as co
 
 /** Transaction builders return an unsigned transaction. They do not sign or broadcast. */
 export const txAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
+
+// Output schemas. They describe the JSON a tool returns: bigints are decimal strings, addresses are 0x strings.
+
+export const networkOut = z.enum(NETWORKS).describe("Network the result is for");
+
+/** A raw integer amount and its human-readable form, as built by amount() in format.ts. */
+export const amountOut = z.object({
+  raw: z.string().describe("Integer amount in base units"),
+  formatted: z.string().describe("Decimal amount, with the symbol when known"),
+});
+
+/** The result of writeContract in tx.ts: an unsigned transaction and its eth_call simulation. */
+export const preparedTxOut = z.object({
+  network: networkOut,
+  function: z.string().describe("Contract function the transaction calls"),
+  args: z.array(z.unknown()).describe("Function arguments, in ABI order"),
+  from: z.string().nullable().describe("Address the simulation ran as, or null"),
+  summary: z.record(z.string(), z.unknown()).optional().describe("Human-readable context: amounts, fees, balances and warnings"),
+  transaction: z
+    .object({
+      chainId: z.number(),
+      to: z.string(),
+      data: z.string(),
+      value: z.string().describe("Native value in wei"),
+      valueFormatted: z.string(),
+    })
+    .describe("Unsigned transaction for the user's wallet to sign"),
+  simulation: z
+    .discriminatedUnion("success", [
+      z.object({ success: z.literal(true), result: z.unknown().optional() }),
+      z.object({ success: z.literal(false), error: z.string().describe("Decoded revert reason") }),
+    ])
+    .describe("eth_call simulation of the transaction"),
+  status: z.literal("prepared"),
+  note: z.string(),
+});

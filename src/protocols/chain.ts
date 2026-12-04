@@ -23,10 +23,10 @@ import {
   type Log,
 } from "viem";
 import { formatAbiItem } from "viem/utils";
-import { fassetsErrorsAbi } from "./errors.js";
-import { getPublicClient } from "./clients.js";
-import type { NetworkName } from "./config.js";
-import { getAllContracts } from "./registry.js";
+import { fassetsErrorsAbi } from "../core/errors.js";
+import { getPublicClient } from "../core/clients.js";
+import type { NetworkName } from "../core/config.js";
+import { getAllContracts } from "../core/registry.js";
 import { executeDirectMintingWithDataAbi } from "./smart-accounts.js";
 
 // ------------------------------------------------------------------ known ABIs (for decoding)
@@ -228,7 +228,7 @@ export const labelAddress = (names: Map<string, string>, address: Address | null
 
 // ------------------------------------------------------------------ block references
 
-export type BlockRef = { blockHash: Hex } | { blockNumber: bigint } | { blockTag: BlockTag };
+type BlockRef = { blockHash: Hex } | { blockNumber: bigint } | { blockTag: BlockTag };
 
 const BLOCK_TAGS = ["latest", "earliest", "pending", "safe", "finalized"] as const;
 
