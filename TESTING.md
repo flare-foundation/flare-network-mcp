@@ -23,6 +23,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 
 - `initialize` reports the server name `flare-mcp`.
 - `tools/list` succeeds. Every tool has `readOnlyHint: true`, an object `inputSchema`, an object `outputSchema`, and no `execute` property. The listed names match the table below exactly, so a new tool fails until it has a row in the script's `steps` table. Transaction builders are called and must return a prepared transaction.
+- The tools with `openWorldHint: false` are exactly `PURE_TOOLS` in the script (local encoders and decoders). Every builder (`*_build_*` and `sa_encode_instruction`) has `destructiveHint: false` and `openWorldHint: true`.
 - Resources include `networks://index`, `contracts://flare`, `feeds://flare`, `fdc://attestation-types`, `proposals://index`, and `fdc://attestation-types/Web2Json`. `networks://index` and `fdc://attestation-types/Web2Json` are read and parsed as JSON.
 - Prompts include `mint-fxrp`, `redeem-fxrp`, `fdc-attest-web2json`, `delegate-and-claim`, and `choose-validator`. `mint-fxrp` returns messages.
 

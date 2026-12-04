@@ -73,6 +73,9 @@ export const proofParam = z
 
 export const readAnnotations = { readOnlyHint: true, openWorldHint: true } as const;
 
+/** Encoders and decoders that compute locally and call no external service. */
+export const pureAnnotations = { readOnlyHint: true, openWorldHint: false } as const;
+
 /** Transaction builders return an unsigned transaction. They do not sign or broadcast. */
 export const txAnnotations = { readOnlyHint: true, destructiveHint: false, openWorldHint: true } as const;
 

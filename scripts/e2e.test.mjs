@@ -31,6 +31,15 @@ const XRPL_ADDRESS = "rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh";
 const ZERO_TX = `0x${"00".repeat(32)}`;
 const CALL_TIMEOUT_MS = 180_000;
 const MODERN_VERSION = "2026-07-28";
+/** Tools that compute locally and call no external service (pureAnnotations). */
+const PURE_TOOLS = [
+  "ftso_feed_id",
+  "fdc_decode_web2json",
+  "fdc_lookup_attestation_type",
+  "sa_decode_instruction",
+  "network_get_info",
+  "fassets_encode_minting_memo",
+];
 /** chain_get_logs scans at most 3000 blocks per call. Discovery walks back this many windows before using a fixture. */
 const LOG_WINDOW_BLOCKS = 3000;
 const LOG_WINDOWS = 4;
@@ -556,6 +565,16 @@ describe("catalog", () => {
     const planned = steps.map((step) => step.tool);
     assert.deepEqual(missing(names, planned), [], "tools with no row in steps");
     assert.deepEqual(missing(planned, names), [], "rows for tools the server does not list");
+  });
+
+  it("pure tools say openWorldHint false, and builders say destructiveHint false", async () => {
+    const { tools } = await client.listTools();
+    const pure = tools.filter((t) => t.annotations?.openWorldHint === false).map((t) => t.name);
+    assert.deepEqual(pure.sort(), [...PURE_TOOLS].sort(), "tools with openWorldHint false");
+    for (const t of tools.filter((t) => /_build_|^sa_encode_instruction$/.test(t.name))) {
+      assert.equal(t.annotations?.destructiveHint, false, `${t.name} is a builder without txAnnotations`);
+      assert.equal(t.annotations?.openWorldHint, true, `${t.name} reads the chain, so openWorldHint should be true`);
+    }
   });
 
   it("resources are listed and readable", async () => {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { FLARE_CONTRACT_REGISTRY, getNetworkConfig, NETWORK_CONFIGS, type NetworkName } from "../core/config.js";
 import { getAllContracts, getContractAddress } from "../core/registry.js";
-import { networkOut, networkParam, readAnnotations } from "./common.js";
+import { networkOut, networkParam, pureAnnotations, readAnnotations } from "./common.js";
 import { defineTool, type ToolList } from "./define.js";
 
 /** Endpoints and chain details of one network, or all of them. */
@@ -93,7 +93,7 @@ export function registerRegistryTools(tools: ToolList) {
         "Show chain id, C-chain and P-chain RPC, explorer, native token, DA Layer and FDC verifier endpoints for the Flare networks this server supports.",
       inputSchema: z.object({ network: networkParam }),
       outputSchema: z.object({ networks: z.array(networkInfoOut) }),
-      annotations: { readOnlyHint: true },
+      annotations: pureAnnotations,
     },
     async ({ network }) => ({ networks: networkInfo(network) }),
   );

@@ -81,7 +81,7 @@ Protocol logic stays in `src/protocols/` (`fassets.ts`, `fdc.ts`, and the rest).
 
 1. Name it `<area>_<verb>_<noun>` (`fassets_get_info`, `pchain_get_validators`).
 2. Register it with `defineTool(tools, name, config, fn)` from `src/tools/define.ts` in the matching `src/tools/*.ts` file, not with `server.registerTool`. Reuse params from `src/tools/common.ts` (`networkParam`, `addressParam`, `proofParam`, `fromParam`). `server.ts` builds the tool list once per process, and every per-request server registers the same definitions.
-3. Mark reads with `readAnnotations`. Mark transaction builders with `txAnnotations`.
+3. Mark reads with `readAnnotations`, tools that compute locally and call no external service with `pureAnnotations` (`openWorldHint: false`), and transaction builders, EVM or XRPL, with `txAnnotations`. Every tool keeps `readOnlyHint: true`: building and simulating does not change chain state. Leave `idempotentHint` unset.
 4. Give it an `outputSchema`: a `z.object` describing the JSON the tool returns, with bigints as `z.string()`. Reuse `networkOut`, `amountOut` and `preparedTxOut` from `src/tools/common.ts`. `typecheck` catches a schema field with the wrong type or one `fn` does not return. It cannot catch a returned field the schema leaves out: `test:e2e` fails on those. Return an object, never a bare array. Avoid `Record<string, unknown>` results and `as never` reads in tools, because they switch that check off. `defineTool` sends compact JSON text and the `structuredContent`. If the result does not match the schema (an outside service changed shape), it still returns the data as text, marks it as a tool error, and logs `output_schema_mismatch`. It turns a thrown error into a tool error, and records metrics.
 5. Resolve every protocol contract with `getContractAddress` / the registry helpers. Do not paste a new address literal, in `src/`, in `scripts/`, or in a test fixture. The one allowed constant is `FLARE_CONTRACT_REGISTRY` in `src/core/config.ts` (same address on every network).
 6. Renaming a tool breaks clients that call the old name, and there are no aliases. Rename only in a release that lists the old and new names in the README's Renamed tools table.
@@ -158,7 +158,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 Flag these in review:
 
 - A new protocol contract address literal anywhere except `FLARE_CONTRACT_REGISTRY`.
-- A tool registered without `readAnnotations` or `txAnnotations`, or a tool that signs or broadcasts.
+- A tool registered without `readAnnotations`, `pureAnnotations` or `txAnnotations`, or a tool that signs or broadcasts.
 - An `execute` parameter, or a signer, on any transport. The server is read-only.
 - A `sendTransaction` or wallet client call. Signing is not implemented.
 - Imports that drop the `.js` suffix, or CommonJS `require`.

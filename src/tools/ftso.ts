@@ -26,6 +26,7 @@ import {
   networkOut,
   networkParam,
   preparedTxOut,
+  pureAnnotations,
   readAnnotations,
   txAnnotations,
   uintParam,
@@ -117,7 +118,7 @@ export function registerFtsoTools(tools: ToolList) {
         category: categoryParam,
       }),
       outputSchema: feedIdOut,
-      annotations: { readOnlyHint: true },
+      annotations: pureAnnotations,
     },
     async ({ feed, category }) => decodeFeedId(resolveFeedId(feed, category)),
   );
