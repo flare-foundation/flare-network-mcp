@@ -33,7 +33,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 pnpm install
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsc → dist/
-pnpm run test:unit     # defineTool and metrics against dist/, no network. Merge requests run this
+pnpm run test:unit     # defineTool, metrics and fetchJson against dist/, no network. Merge requests run this
 pnpm run test:e2e      # live read-only checks against dist/. Merge requests run this
 pnpm run dev           # stdio from source (tsx)
 pnpm run dev:http      # HTTP from source
@@ -42,7 +42,7 @@ pnpm run lint:check    # oxlint
 pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs)) covers `defineTool` and metrics; build first. CI does not run `lint:check` or `format:check` yet (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml` limits the lint job to typecheck). `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs)) covers `defineTool`, metrics and `fetchJson`; build first. CI does not run `lint:check` or `format:check` yet (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml` limits the lint job to typecheck). `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -61,7 +61,7 @@ src/
     skills.ts         # loads ../../skills
   core/               # shared by everything
     config.ts         # networks, registry address, env
-    clients.ts        # viem public client (read-only, no signer)
+    clients.ts        # viem public client (read-only, no signer); fetchJson and daLayer for the DA Layer and verifier
     registry.ts       # contract addresses from the FlareContractRegistry
     abis.ts errors.ts # ABIs and FAssets custom errors
     tx.ts             # unsigned transaction + eth_call simulation
@@ -94,6 +94,7 @@ The server is read-only on every transport. Transaction builders return `to`, `d
 
 - ESM imports use the `.js` suffix (`from "./config.js"`), matching `NodeNext`.
 - Network selection goes through `getNetworkConfig`. Endpoint overrides are `<NETWORK>_RPC_URL`, `<NETWORK>_DA_LAYER_URL`, `<NETWORK>_VERIFIER_URL`, and `<NETWORK>_P_CHAIN_URL`.
+- Call an outside JSON service (DA Layer, verifier) with `fetchJson` or `daLayer` from `src/core/clients.ts`, and pass the tool's abort signal. They time out (10 s by default) and name the service when it fails, answers with an error status, or sends a body that is not JSON.
 - Amounts that users type are decimal strings (`"10"`, `"12.5"`) at the tool boundary. Convert to base units inside the protocol module.
 - Describe every input zod field. Clients show those strings as the tool schema. Describe an output field when its name and type do not explain it (units, null meaning, what to pass it to). Output schemas are in every `tools/list`, so keep those descriptions short.
 - FCC has no transaction builder. Instructions are sent only by an extension's own InstructionSender.
@@ -143,6 +144,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 - A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
+- The GKE gateway ends a request after 30 s (`timeoutSec` in `backendpolicy.yaml`). A tool that waits must stop at `MAX_WAIT_SECONDS` (20 s over HTTP) and return `pending` with a `nextStep`, stop when the `signal` from `defineTool` aborts, and give each upstream `fetch` a timeout.
 - The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs on distroless Node 24 as UID 10001 (matching `runAsUser` in the Helm chart), and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
 ## Documentation

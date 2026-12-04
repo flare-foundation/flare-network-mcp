@@ -12,6 +12,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer } from "node:net";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -19,7 +20,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/client/stdio";
 import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { encodeAbiParameters, hexToString } from "viem";
-import { FLARE_CONTRACT_REGISTRY } from "../dist/core/config.js";
+import { FLARE_CONTRACT_REGISTRY, NETWORK_CONFIGS } from "../dist/core/config.js";
 import { ATTESTATION_TYPES, proofAbiParam } from "../dist/protocols/fdc.js";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
@@ -594,10 +595,7 @@ describe("catalog", () => {
     const names = skills.map((skill) => skill.frontmatter.name).sort();
     assert.deepEqual(names, SKILLS, "skills/list names");
     assert.equal(names.includes("fdc-attest-web2json"), false);
-    assert.deepEqual(
-      skills.map((skill) => skill.uri).sort(),
-      SKILLS.map((name) => `skill://${name}/SKILL.md`).sort(),
-    );
+    assert.deepEqual(skills.map((skill) => skill.uri).sort(), SKILLS.map((name) => `skill://${name}/SKILL.md`).sort());
   });
 });
 
@@ -617,7 +615,7 @@ describe("rejected calls", () => {
 });
 
 /** Starts `dist/index.js` in HTTP mode on a free port and waits for GET /health. */
-async function startHttpServer() {
+async function startHttpServer(extraEnv = {}) {
   const port = await new Promise((resolve) => {
     const probe = createServer().listen(0, "127.0.0.1", () => {
       const { port } = probe.address();
@@ -632,6 +630,7 @@ async function startHttpServer() {
     NETWORK: "flare",
     MCP_ALLOWED_HOSTS: "127.0.0.1",
     MCP_ALLOWED_ORIGINS: "127.0.0.1",
+    ...extraEnv,
   };
   const child = spawn(process.execPath, ["dist/index.js"], { cwd: root, env, stdio: "ignore" });
   let health;
@@ -665,6 +664,34 @@ function recordingFetch(log) {
     });
     return response;
   };
+}
+
+const FAKE_REQUEST = { attestationType: "EVMTransaction", abiEncodedRequest: "0x00" };
+
+/** A DA Layer where `round` started 152 s ago, so the server expects it about 8 s from now. It has the round from `publishAt` on. */
+async function fakeDaLayer() {
+  const now = Math.floor(Date.now() / 1000);
+  const da = { round: 1000, calls: [], publishAt: Infinity };
+  const dataParam = proofAbiParam("EVMTransaction").components.find((c) => c.name === "data");
+  const server = createHttpServer((req, res) => {
+    req.resume();
+    req.on("end", () => {
+      da.calls.push(Date.now());
+      const published = Date.now() >= da.publishAt;
+      const json = (status, body) => res.writeHead(status, { "Content-Type": "application/json" }).end(JSON.stringify(body));
+      if (req.url === "/api/v0/fsp/status") {
+        const latest = published ? da.round : da.round - 1;
+        return json(200, {
+          active: { voting_round_id: da.round, start_timestamp: now - 152 },
+          latest_fdc: { voting_round_id: latest, start_timestamp: now - 152 - (da.round - latest) * 90 },
+        });
+      }
+      if (!published) return json(400, { error: "attestation request not found" });
+      json(200, { response_hex: encodeAbiParameters([dataParam], [blank(dataParam)]), proof: [] });
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return Object.assign(da, { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() });
 }
 
 describe("http", () => {
@@ -750,6 +777,112 @@ describe("http", () => {
     } finally {
       await modern.close().catch(() => {});
       child.kill("SIGKILL");
+    }
+  });
+
+  // The GKE gateway ends HTTP requests after 30 s, so fdc_get_proof must answer pending quickly when a round is not ready.
+  it("fdc_get_proof answers pending at once for a round the DA Layer does not have yet", async () => {
+    const { active } = await (await fetch(`${NETWORK_CONFIGS.flare.daLayerUrl}/api/v0/fsp/status`)).json();
+    const { port, child } = await startHttpServer();
+    const remote = new Client({ name: "flare-mcp-e2e-fdc", version: "1.0.0" });
+    try {
+      await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+      for (const roundId of [String(active.voting_round_id), "999999999"]) {
+        const start = Date.now();
+        const { structuredContent: result } = await remote.callTool({ name: "fdc_get_proof", arguments: { ...FAKE_REQUEST, roundId } });
+        assert.ok(Date.now() - start < 5000, `round ${roundId} took ${Date.now() - start} ms`);
+        assert.equal(result?.status, "pending", `round ${roundId}`);
+        assert.ok(result.nextStep, `round ${roundId} has no nextStep`);
+      }
+    } finally {
+      await remote.close().catch(() => {});
+      child.kill("SIGKILL");
+    }
+  });
+
+  it("fdc_get_proof waits for the round to reach the DA Layer, and stops when the client disconnects", async () => {
+    const da = await fakeDaLayer();
+    const { port, child } = await startHttpServer({ FLARE_DA_LAYER_URL: da.url });
+    const remote = new Client({ name: "flare-mcp-e2e-fdc", version: "1.0.0" });
+    try {
+      await remote.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${port}/mcp`)));
+      // The round reaches the DA Layer during the wait: the proof comes back ready, not as an error.
+      da.publishAt = Date.now() + 3000;
+      const ready = await remote.callTool({ name: "fdc_get_proof", arguments: { ...FAKE_REQUEST, roundId: String(da.round) } });
+      assert.equal(ready.structuredContent?.status, "ready", ready.content?.[0]?.text);
+
+      // A client that goes away during the wait leaves no further DA Layer calls.
+      Object.assign(da, { publishAt: Infinity, calls: [] });
+      await fetch(`http://127.0.0.1:${port}/mcp`, {
+        method: "POST",
+        signal: AbortSignal.timeout(2000),
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json, text/event-stream",
+          "MCP-Protocol-Version": "2025-06-18",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "fdc_get_proof", arguments: { ...FAKE_REQUEST, roundId: String(da.round) } },
+        }),
+      }).catch(() => {});
+      const gone = Date.now() + 500;
+      await sleep(10_000);
+      assert.ok(da.calls.length > 0, "the fake DA Layer saw no calls, so the check proves nothing");
+      assert.equal(da.calls.filter((t) => t > gone).length, 0, "DA Layer calls kept coming after the client disconnected");
+    } finally {
+      await remote.close().catch(() => {});
+      child.kill("SIGKILL");
+      da.close();
+    }
+  });
+});
+
+describe("upstream failures", () => {
+  it("a hung or non-JSON DA Layer and verifier come back as tool errors that name the service", async () => {
+    // Under /html the fake answers 200 with an HTML page; under /hang it never answers.
+    const fake = createHttpServer((req, res) => {
+      req.resume();
+      if (req.url.startsWith("/html/")) res.writeHead(200, { "Content-Type": "text/html" }).end("<html>502 Bad Gateway</html>");
+    });
+    await new Promise((resolve) => fake.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${fake.address().port}`;
+    const connect = async (path) => {
+      const upstream = new Client({ name: "flare-mcp-e2e-upstream", version: "1.0.0" });
+      const env = { ...process.env, NETWORK: "flare", FLARE_DA_LAYER_URL: `${base}/${path}`, FLARE_VERIFIER_URL: `${base}/${path}` };
+      await upstream.connect(
+        new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], cwd: root, env, stderr: "ignore" }),
+      );
+      return upstream;
+    };
+    const [html, hang] = await Promise.all([connect("html"), connect("hang")]);
+    const feeds = { name: "ftso_get_anchor_feeds", arguments: { feeds: ["FLR/USD"] } };
+    try {
+      const anchor = await html.callTool(feeds);
+      assert.equal(anchor.isError, true);
+      assert.match(
+        anchor.content[0].text,
+        /DA Layer \/api\/v0\/ftso\/anchor-feeds-with-proof returned 200 with a body that is not JSON: <html>/,
+      );
+
+      const prepared = await html.callTool({
+        name: "fdc_prepare_request",
+        arguments: { attestationType: "XRPPayment", transactionId: "a".repeat(64) },
+      });
+      assert.equal(prepared.isError, true);
+      assert.match(prepared.content[0].text, /Verifier \S+\/prepareRequest returned 200 with a body that is not JSON/);
+
+      const start = Date.now();
+      const hung = await hang.callTool(feeds);
+      assert.equal(hung.isError, true);
+      assert.match(hung.content[0].text, /DA Layer \S+ did not answer within 10 s/);
+      assert.ok(Date.now() - start < 15_000, `a hung DA Layer held the call for ${Date.now() - start} ms`);
+    } finally {
+      await Promise.all([html.close().catch(() => {}), hang.close().catch(() => {})]);
+      fake.closeAllConnections();
+      fake.close();
     }
   });
 });

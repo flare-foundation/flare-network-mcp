@@ -4,6 +4,8 @@ metadata:
   name: {{ .Release.Name }}
 spec:
   default:
+    # Tools wait at most 20 s over HTTP (MAX_WAIT_SECONDS).
+    timeoutSec: 30
     {{- with .Values.gateway.securityPolicy }}
     securityPolicy: {{ . }}
     {{- end }}

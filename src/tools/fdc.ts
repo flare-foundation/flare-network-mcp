@@ -2,7 +2,7 @@ import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type 
 import { z } from "zod";
 import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
-import { getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getNetworkConfig, MAX_WAIT_SECONDS, type NetworkName } from "../core/config.js";
 import {
   ATTESTATION_TYPES,
   defaultSourceChain,
@@ -41,9 +41,15 @@ const txIdParam = z
   .describe("Underlying-chain transaction hash (XRPL hash with or without 0x)");
 
 /** Prepares a request with the verifier and quotes the FdcHub fee for it. */
-async function prepareWithFee(network: NetworkName, chain: SourceChain, attestationType: AttestationType, body: Record<string, unknown>) {
+async function prepareWithFee(
+  network: NetworkName,
+  chain: SourceChain,
+  attestationType: AttestationType,
+  body: Record<string, unknown>,
+  signal?: AbortSignal,
+) {
   const cfg = getNetworkConfig(network);
-  const prepared = await prepareRequest(cfg.name, chain, attestationType, body);
+  const prepared = await prepareRequest(cfg.name, chain, attestationType, body, signal);
   const feeConfig = await getContractAddress(cfg.name, "FdcRequestFeeConfigurations");
   const fee = await getPublicClient(cfg.name).readContract({
     address: feeConfig,
@@ -128,7 +134,7 @@ export function registerFdcTools(tools: ToolList) {
       outputSchema: preparedRequestOut,
       annotations: readAnnotations,
     },
-    async ({ network, attestationType, sourceChain, transactionId, proofOwner, address, requestBody }) => {
+    async ({ network, attestationType, sourceChain, transactionId, proofOwner, address, requestBody }, signal) => {
       const cfg = getNetworkConfig(network);
       let body = requestBody;
       if (!body) {
@@ -149,7 +155,7 @@ export function registerFdcTools(tools: ToolList) {
             `${attestationType} needs an explicit requestBody${attestationType === "Web2Json" ? " (or use fdc_prepare_web2json)" : ""}.`,
           );
       }
-      return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, attestationType), attestationType, body);
+      return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, attestationType), attestationType, body, signal);
     },
   );
 
@@ -222,23 +228,24 @@ export function registerFdcTools(tools: ToolList) {
       annotations: readAnnotations,
     },
 
-    async ({
-      network,
-      sourceChain,
-      transactionHash,
-      requiredConfirmations = 1,
-      provideInput = false,
-      listEvents = true,
-      logIndices = [],
-    }) => {
+    async (
+      { network, sourceChain, transactionHash, requiredConfirmations = 1, provideInput = false, listEvents = true, logIndices = [] },
+      signal,
+    ) => {
       const cfg = getNetworkConfig(network);
-      return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"), "EVMTransaction", {
-        transactionHash,
-        requiredConfirmations: String(requiredConfirmations),
-        provideInput,
-        listEvents,
-        logIndices: [...logIndices].sort((a, b) => a - b),
-      });
+      return prepareWithFee(
+        cfg.name,
+        sourceChain ?? defaultSourceChain(cfg.name, "EVMTransaction"),
+        "EVMTransaction",
+        {
+          transactionHash,
+          requiredConfirmations: String(requiredConfirmations),
+          provideInput,
+          listEvents,
+          logIndices: [...logIndices].sort((a, b) => a - b),
+        },
+        signal,
+      );
     },
   );
 
@@ -266,9 +273,15 @@ export function registerFdcTools(tools: ToolList) {
       outputSchema: preparedRequestOut,
       annotations: readAnnotations,
     },
-    async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }) => {
+    async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }, signal) => {
       const cfg = getNetworkConfig(network);
-      return prepareWithFee(cfg.name, "web2", "Web2Json", { url, httpMethod, headers, queryParams, body, postProcessJq, abiSignature });
+      return prepareWithFee(
+        cfg.name,
+        "web2",
+        "Web2Json",
+        { url, httpMethod, headers, queryParams, body, postProcessJq, abiSignature },
+        signal,
+      );
     },
   );
 
@@ -329,7 +342,7 @@ export function registerFdcTools(tools: ToolList) {
         abiEncodedRequest: hexParam("The exact abiEncodedRequest that was submitted"),
         roundId: uintParam("Voting round id").optional(),
         requestTxHash: hexParam("Transaction hash of the FdcHub.requestAttestation call").optional(),
-        timeoutSeconds: z.number().int().min(0).max(600).optional().describe("How long to wait for finalization (default 240)"),
+        timeoutSeconds: z.number().int().min(0).max(600).optional().describe("Seconds to wait (default 240, at most 20 over HTTP)"),
       }),
       outputSchema: z.object({
         network: networkOut,
@@ -337,6 +350,8 @@ export function registerFdcTools(tools: ToolList) {
         roundId: z.string(),
         status: z.enum(["ready", "pending"]),
         reason: z.string().optional().describe("Why the proof is not available yet"),
+        nextStep: z.string().optional().describe("What to do when the proof is pending"),
+        retryAfterSeconds: z.number().optional().describe("When the proof should be ready, in seconds"),
         proof: z
           .object({ merkleProof: z.array(z.string()), data: z.unknown().describe("Decoded response struct") })
           .optional()
@@ -344,12 +359,12 @@ export function registerFdcTools(tools: ToolList) {
       }),
       annotations: readAnnotations,
     },
-    async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }) => {
+    async ({ network, attestationType, abiEncodedRequest, roundId, requestTxHash, timeoutSeconds = 240 }, signal) => {
       const cfg = getNetworkConfig(network);
       const round = roundId ?? (requestTxHash ? await roundIdForTx(cfg.name, requestTxHash) : undefined);
       if (round === undefined) throw new Error("Provide roundId or requestTxHash.");
-      const result = await getProof(cfg.name, attestationType, round, abiEncodedRequest, timeoutSeconds);
-      return { network: cfg.name, attestationType, roundId: round, ...result };
+      const wait = Math.min(timeoutSeconds, MAX_WAIT_SECONDS);
+      return { network: cfg.name, attestationType, ...(await getProof(cfg.name, attestationType, round, abiEncodedRequest, wait, signal)) };
     },
   );
 

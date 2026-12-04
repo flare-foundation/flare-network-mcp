@@ -1,7 +1,8 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { decodeAbiParameters, toHex, type AbiParameter, type Hex } from "viem";
 import { iFdcVerificationAbi, iRelayAbi } from "../core/abis.js";
-import { getPublicClient } from "../core/clients.js";
-import { DA_LAYER_API_KEY, getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "../core/config.js";
+import { daLayer, fetchJson, getPublicClient } from "../core/clients.js";
+import { getNetworkConfig, VERIFIER_API_KEY, type NetworkName } from "../core/config.js";
 import { getContractAddress } from "../core/registry.js";
 
 export const ATTESTATION_TYPES = [
@@ -46,21 +47,15 @@ export async function prepareRequest(
   chain: SourceChain,
   attestationType: AttestationType,
   requestBody: Record<string, unknown>,
+  signal?: AbortSignal,
 ) {
   const { sourceId, verifierBase } = sourceInfo(network, chain);
   const url = `${verifierBase}/${attestationType}/prepareRequest`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-API-KEY": VERIFIER_API_KEY },
-    body: JSON.stringify({
-      attestationType: toBytes32(attestationType),
-      sourceId: toBytes32(sourceId),
-      requestBody,
-    }),
+  const json = await fetchJson<{ status: string; abiEncodedRequest?: Hex }>(`Verifier ${url}`, url, {
+    headers: { "X-API-KEY": VERIFIER_API_KEY },
+    body: { attestationType: toBytes32(attestationType), sourceId: toBytes32(sourceId), requestBody },
+    signal,
   });
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Verifier ${url} returned ${res.status}: ${text.slice(0, 500)}`);
-  const json = JSON.parse(text) as { status: string; abiEncodedRequest?: Hex };
   if (json.status !== "VALID" || !json.abiEncodedRequest) {
     throw new Error(
       `Verifier rejected the request (status ${json.status}). Check the transaction id/parameters and that the transaction is confirmed.`,
@@ -245,11 +240,12 @@ export function describeAttestationType(attestationType: AttestationType) {
   };
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+type DaRound = { voting_round_id: number; start_timestamp: number };
 
 /**
- * Waits for the round to finalize, fetches the proof from the DA Layer and decodes the response
- * into the `{ merkleProof, data }` struct the AssetManager expects.
+ * Fetches the proof once the DA Layer has the round, decoded into the `{ merkleProof, data }` struct the AssetManager
+ * expects. A round that is due within `timeoutSeconds` is waited for; otherwise the result is `pending` with when to
+ * retry. Stops when `signal` aborts.
  */
 export async function getProof(
   network: NetworkName,
@@ -257,48 +253,47 @@ export async function getProof(
   roundId: bigint,
   abiEncodedRequest: Hex,
   timeoutSeconds: number,
+  signal?: AbortSignal,
 ) {
-  const cfg = getNetworkConfig(network);
+  const round = Number(roundId);
   const deadline = Date.now() + timeoutSeconds * 1000;
+  // 4 s per call, so the wait plus the last two calls stays under the 30 s HTTP gateway limit.
+  const da = <T>(path: string, body?: unknown) => daLayer<T>(network, path, { body, signal, timeoutMs: 4_000 });
+  for (;;) {
+    const { active, latest_fdc: latest } = await da<{ active: DaRound; latest_fdc: DaRound }>("/api/v0/fsp/status");
 
-  while (!(await isRoundFinalized(network, roundId))) {
-    if (Date.now() > deadline)
+    if (round <= latest.voting_round_id) {
+      const res = await da<{ response_hex: Hex; proof?: Hex[] }>("/api/v1/fdc/proof-by-request-round-raw", {
+        votingRoundId: round,
+        requestBytes: abiEncodedRequest,
+      });
+      const dataParam = proofAbiParam(attestationType).components.find((c) => c.name === "data")!;
+      const [data] = decodeAbiParameters([dataParam], res.response_hex);
+      return { status: "ready" as const, roundId, proof: { merkleProof: res.proof ?? [], data } };
+    }
+    if (round > active.voting_round_id) {
       return {
         status: "pending" as const,
-        reason: `Round ${roundId} not finalized yet. Retry in a minute (rounds finalize within ~90-180s).`,
+        roundId,
+        reason: `Round ${round} has not started yet; the current round is ${active.voting_round_id}.`,
+        nextStep: "Check roundId, or pass requestTxHash so the round is derived from the FdcHub submission.",
       };
-    await sleep(10_000);
-  }
-
-  const url = `${cfg.daLayerUrl}/api/v1/fdc/proof-by-request-round-raw`;
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (DA_LAYER_API_KEY) headers["X-API-KEY"] = DA_LAYER_API_KEY;
-
-  let last = "";
-  do {
-    const res = await fetch(url, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ votingRoundId: Number(roundId), requestBytes: abiEncodedRequest }),
-    });
-    last = await res.text();
-    if (res.ok) {
-      const json = JSON.parse(last) as { response_hex?: Hex; proof?: Hex[] };
-      if (json.response_hex) {
-        const param = proofAbiParam(attestationType);
-        const dataParam = param.components.find((c) => c.name === "data")!;
-        const [data] = decodeAbiParameters([dataParam], json.response_hex);
-        return { status: "ready" as const, roundId, proof: { merkleProof: json.proof ?? [], data } };
-      }
-    } else if (res.status === 400) {
-      throw new Error(
-        `DA Layer rejected the request (400): ${last.slice(0, 300)}. The request was probably not submitted in round ${roundId}, or the request bytes differ.`,
-      );
     }
-    await sleep(5_000);
-  } while (Date.now() < deadline);
 
-  return { status: "pending" as const, reason: `DA Layer has no proof yet for round ${roundId}: ${last.slice(0, 200)}` };
+    // Rounds last 90 s, and one reaches the DA Layer about 160 s after it starts.
+    const readyAt = Math.max(Date.now() + 5_000, (latest.start_timestamp + (round - latest.voting_round_id) * 90 + 160) * 1000);
+    if (readyAt > deadline) {
+      const retryAfterSeconds = Math.ceil((readyAt - Date.now()) / 1000);
+      return {
+        status: "pending" as const,
+        roundId,
+        reason: `Round ${round} is not on the DA Layer yet.`,
+        retryAfterSeconds,
+        nextStep: `Call fdc_get_proof again in about ${retryAfterSeconds} s.`,
+      };
+    }
+    await sleep(readyAt - Date.now(), undefined, { signal });
+  }
 }
 
 /**

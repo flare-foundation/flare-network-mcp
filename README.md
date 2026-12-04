@@ -354,7 +354,7 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 | `fdc_prepare_evm_transaction` | `EVMTransaction` request for a transaction on Ethereum, Flare, or Songbird (Sepolia, Coston2, or Coston on testnets) |
 | `fdc_prepare_web2json` | `Web2Json` request: public API URL, `postProcessJq` filter, `abiSignature` |
 | `fdc_build_attestation_request` | Transaction builder: `FdcHub.requestAttestation`, paying the fee. After the transaction is sent, the voting round is what `fdc_get_proof` needs |
-| `fdc_get_proof` | Wait for finalization, fetch from the DA Layer, decode into `{ merkleProof, data }` |
+| `fdc_get_proof` | Fetch the proof from the DA Layer once it has the round, decoded into `{ merkleProof, data }`. A round the DA Layer does not have yet (about 160 s after it starts) is waited for if it fits in the wait (at most 20 s over HTTP); otherwise the result is `pending` with `retryAfterSeconds` and a `nextStep` |
 | `fdc_verify_proof` | Check a proof on-chain with `FdcVerification.verify<Type>()` |
 | `fdc_get_round_status` | Current voting round and whether a round is finalized on the Relay |
 | `fdc_decode_web2json` | Decode a Web2Json proof's `abiEncodedData` with its `abiSignature` (offline) |

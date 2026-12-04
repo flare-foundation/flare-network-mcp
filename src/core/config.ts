@@ -51,6 +51,12 @@ export const NETWORK_CONFIGS: Record<NetworkName, NetworkConfig> = {
   coston: build("coston", songbirdTestnet, "https://ctn-data-availability.flare.network", "https://coston-api.flare.network/ext/P", true),
 };
 
+/** `--http` or MCP_TRANSPORT=http serves Streamable HTTP; otherwise stdio. */
+export const HTTP_MODE = process.argv.includes("--http") || env("MCP_TRANSPORT")?.toLowerCase() === "http";
+
+/** Longest a tool may wait in one call. The GKE gateway ends HTTP requests after 30 s, so HTTP stays well under it. */
+export const MAX_WAIT_SECONDS = HTTP_MODE ? 20 : 600;
+
 export const DEFAULT_NETWORK: NetworkName = (() => {
   const n = env("NETWORK") as NetworkName | undefined;
   return n && NETWORKS.includes(n) ? n : "flare";

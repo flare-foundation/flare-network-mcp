@@ -168,7 +168,7 @@ export function registerFtsoTools(tools: ToolList) {
       }),
       annotations: readAnnotations,
     },
-    async ({ network, feed, category }) => {
+    async ({ network, feed, category }, signal) => {
       const cfg = getNetworkConfig(network);
       const configured = await listFeeds(cfg.name);
       const categories = category ? [category] : (Object.keys(FEED_CATEGORIES) as FeedCategory[]);
@@ -176,7 +176,7 @@ export function registerFtsoTools(tools: ToolList) {
       const match = configured.find((f) => candidates.includes(f.feedId.toLowerCase() as (typeof candidates)[number]));
       const feedId = match?.feedId ?? candidates[0];
 
-      const anchor = await getAnchorFeeds(cfg.name, [feedId]).then(
+      const anchor = await getAnchorFeeds(cfg.name, [feedId], undefined, signal).then(
         (a) => a[0],
         () => undefined,
       );
@@ -353,10 +353,10 @@ export function registerFtsoTools(tools: ToolList) {
       }),
       annotations: readAnnotations,
     },
-    async ({ network, feeds, category, votingRoundId, verify = true }) => {
+    async ({ network, feeds, category, votingRoundId, verify = true }, signal) => {
       const cfg = getNetworkConfig(network);
       const feedIds = feeds.map((f) => resolveFeedId(f, category));
-      const anchors = await getAnchorFeeds(cfg.name, feedIds, votingRoundId);
+      const anchors = await getAnchorFeeds(cfg.name, feedIds, votingRoundId, signal);
       const results = await Promise.all(
         anchors.map(async (a) => ({
           name: decodeFeedId(a.body.id).name,
