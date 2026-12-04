@@ -1,6 +1,6 @@
 {
   "name": "flare-mcp",
-  "version": "0.1.0",
+  "version": "1.0.7-rc.1",
   "description": "MCP server for the Flare network: FlareContractRegistry lookups and FAssets (FXRP) minting, redemption, agents and FDC proofs",
   "type": "module",
   "bin": {
@@ -24,8 +24,8 @@
     "typecheck": "tsc --noEmit",
     "test:unit": "node --test --test-reporter=spec scripts/metrics.test.mjs scripts/upstream.test.mjs",
     "test:e2e": "node --test --test-timeout=600000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml scripts/e2e.test.mjs",
-    "inspect": "pnpm dlx @modelcontextprotocol/inspector node --import tsx src/index.ts",
-    "inspect:dist": "pnpm run build && pnpm dlx @modelcontextprotocol/inspector node dist/index.js"
+    "inspect": "pnpm dlx @modelcontextprotocol/inspector@1.0.7 node --import tsx src/index.ts",
+    "inspect:dist": "pnpm run build && pnpm dlx @modelcontextprotocol/inspector@1.0.7 node dist/index.js"
   },
   "packageManager": "pnpm@10.28.0",
   "engines": {

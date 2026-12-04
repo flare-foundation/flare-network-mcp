@@ -305,7 +305,7 @@ export function registerFAssetsWriteTools(tools: ToolList) {
     "fassets_build_redeem",
     {
       title: "Build redeem transaction",
-      description: `Burn FAssets and receive the underlying asset (e.g. XRP) from agents, paid from redemption queue tickets. Check fassets_get_redemption_info → redeemableNow first: one call uses at most maxRedeemedTickets tickets, and any amount beyond their value is not redeemed. Choose one of: lots (AssetManager.redeem), amount (redeemAmount, any amount ≥ minimum), or amount + destinationTag (redeemWithTag, for exchange addresses that need an XRP destination tag). Emits RedemptionRequested per agent ticket; RedemptionAmountIncomplete if only partially served. ${unsignedTxSentence}`,
+      description: `Burn FAssets and receive the underlying asset (e.g. XRP) from agents, paid from redemption queue tickets. Check fassets_get_redemption_info → redeemableNow first: one call uses at most maxRedeemedTickets tickets, and any amount beyond their value is not redeemed. Choose one of: lots (AssetManager.redeem), amount (redeemAmount, any amount ≥ minimum), or amount + destinationTag (redeemWithTag, for exchange addresses that need an XRP destination tag). Emits RedemptionRequested per agent ticket; RedemptionAmountIncomplete if only partially served. Track each request with fassets_get_redemption_request until the agent pays. ${unsignedTxSentence}`,
       inputSchema: z.object({
         network: networkParam,
         fasset: fassetParam,

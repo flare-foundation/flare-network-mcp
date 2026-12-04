@@ -46,7 +46,11 @@ export interface SearchIndex {
   df: Map<string, number>;
 }
 
-const STOP = new Set("a an the of to and or for in on with how does do what is are be this that it as by from at into about when where which who why can your you we our not if then than so its their they them was were will just also only using use used via per each other over under out up down all any both".split(" "));
+const STOP = new Set(
+  "a an the of to and or for in on with how does do what is are be this that it as by from at into about when where which who why can your you we our not if then than so its their they them was were will just also only using use used via per each other over under out up down all any both".split(
+    " ",
+  ),
+);
 
 const SLUG_PUNCT = /[ -⁯⸀-⹿\\'"!#$%&()*+,./:;<=>?@[\]^`{|}~]/g;
 
@@ -76,12 +80,20 @@ function textOf(nodes: readonly Nodes[]): string {
   return parts.join("").replace(/\s+/g, " ").trim();
 }
 
-/** The hub ends each heading with a `[​](#id)` link. That id is the published anchor. */
+/** The hub ends each heading with a `[\u{200b}](#id)` link. That id is the published anchor. */
 function readHeading(node: Heading) {
-  const marker = node.children.find((child): child is Link => child.type === "link" && child.url.startsWith("#") && textOf(child.children) === "​");
+  const marker = node.children.find(
+    (child): child is Link => child.type === "link" && child.url.startsWith("#") && textOf(child.children) === "\u{200b}",
+  );
   const text = textOf(node.children.filter((child) => child !== marker));
   if (!text || !node.position) return;
-  return { depth: node.depth, text, anchor: marker?.url.slice(1), start: node.position.start.offset ?? 0, end: node.position.end.offset ?? 0 };
+  return {
+    depth: node.depth,
+    text,
+    anchor: marker?.url.slice(1),
+    start: node.position.start.offset ?? 0,
+    end: node.position.end.offset ?? 0,
+  };
 }
 
 /** Unique on the page, like GitHub: `example`, `example-1`, `example-2`. */
@@ -153,7 +165,14 @@ function expandVersion(token: string): string[] {
 
 function tokens(value: string): string[] {
   const keep = (token: string) => token.length > 1 && !STOP.has(token);
-  return value.toLowerCase().split(/[^a-z0-9]+/).filter(keep).map(stem).filter(keep).flatMap(expandVersion).filter(keep);
+  return value
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(keep)
+    .map(stem)
+    .filter(keep)
+    .flatMap(expandVersion)
+    .filter(keep);
 }
 
 function termField(value: string): TermField {
@@ -165,7 +184,7 @@ function termField(value: string): TermField {
 
 export function buildSearchIndex(parsed: readonly ParsedSection[]): SearchIndex {
   const df = new Map<string, number>();
-  const sections = parsed.map(({ body, level, ...section }): IndexedSection => {
+  const sections = parsed.map(({ body, level: _level, ...section }): IndexedSection => {
     const fields = { heading: termField(section.heading.join(" ")), title: termField(section.title), text: termField(body) };
     for (const term of new Set(FIELDS.flatMap((field) => [...fields[field].counts.keys()]))) df.set(term, (df.get(term) ?? 0) + 1);
     return { ...section, fields };

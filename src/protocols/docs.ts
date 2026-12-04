@@ -37,9 +37,9 @@ let resumeAt = 0;
 function shared<A extends unknown[], T>(load: (...args: A) => Promise<T>): (...args: A) => Promise<T> {
   let pending: Promise<T> | undefined;
   return (...args) =>
-  (pending ??= load(...args).finally(() => {
-    pending = undefined;
-  }));
+    (pending ??= load(...args).finally(() => {
+      pending = undefined;
+    }));
 }
 
 /** Browser URL for a docs file. `/index.md` becomes `/` because URL turns an empty path into `/`. */
@@ -47,7 +47,10 @@ function pageUrl(input: string): string {
   const url = new URL(input);
   url.hash = "";
   url.search = "";
-  url.pathname = url.pathname.replace(/\.md$/i, "").replace(/\/index$/, "").replace(/\/+$/, "");
+  url.pathname = url.pathname
+    .replace(/\.md$/i, "")
+    .replace(/\/index$/, "")
+    .replace(/\/+$/, "");
   return url.toString();
 }
 
@@ -108,7 +111,8 @@ const listDocs = shared(async (): Promise<DocEntry[]> => {
 async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise<{ text: string; type: string } | undefined> {
   for (let attempt = 0; ; attempt++) {
     const paused = resumeAt - Date.now();
-    if (paused > maxWaitMs) throw new Error(`The Flare Developer Hub is rate limiting requests. Try again in ${Math.ceil(paused / 1000)} s.`);
+    if (paused > maxWaitMs)
+      throw new Error(`The Flare Developer Hub is rate limiting requests. Try again in ${Math.ceil(paused / 1000)} s.`);
     if (paused > 0) await sleep(paused);
 
     const res = await fetch(url, {
@@ -119,7 +123,7 @@ async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise
     });
     if (res?.ok) return { text: await res.text(), type: res.headers.get("content-type") ?? "" };
 
-    await res?.body?.cancel().catch(() => { });
+    await res?.body?.cancel().catch(() => {});
     if (res?.status === 404) return undefined;
     if (res && (!RETRY_STATUS.has(res.status) || attempt >= FETCH_RETRIES)) throw new Error(`Docs site returned ${res.status} for ${url}.`);
     const wait = Number(res?.headers.get("retry-after")) * 1000 || 500 * 2 ** attempt;
@@ -168,7 +172,7 @@ export async function searchDocs(query: string, limit: number): Promise<DocHit[]
   if (!sectionCache) return rankSections(await rebuildSectionIndex(entries, hash), query, limit);
 
   const stale = sectionCache.hash !== hash || Date.now() - sectionCache.builtAt > INDEX_TTL_MS;
-  if (stale && Date.now() >= sectionCache.retryAt) rebuildSectionIndex(entries, hash).catch(() => { });
+  if (stale && Date.now() >= sectionCache.retryAt) rebuildSectionIndex(entries, hash).catch(() => {});
   return rankSections(sectionCache.index, query, limit);
 }
 
@@ -196,7 +200,10 @@ export async function fetchDoc(input: string, section?: string) {
   const sections = parseDocSections(file.text, { title, url: page });
   const found = sections.find((entry) => entry.anchor.toLowerCase() === anchor.toLowerCase());
   if (!found) {
-    const anchors = sections.slice(0, 24).map((entry) => entry.anchor).join(", ");
+    const anchors = sections
+      .slice(0, 24)
+      .map((entry) => entry.anchor)
+      .join(", ");
     throw new Error(`No section "${anchor}" on ${page}.${anchors ? ` Sections include: ${anchors}` : ""}`);
   }
   return {

@@ -1,9 +1,4 @@
 minimumReleaseAge: 10080
-# periphery 3.9.0 needs viem ^2.57.18, none a week old yet. Remove after 2026-11-19.
-minimumReleaseAgeExclude:
-  - '@flarenetwork/flare-wagmi-periphery-package@3.9.0'
-  - 'viem@2.57.19'
-  - 'ox@0.14.65'
 trustPolicy: no-downgrade
 # hardhat-deploy (via the periphery package) wants axios ^0.21.1 (CVE-2026-42043). Unused here.
 overrides:
