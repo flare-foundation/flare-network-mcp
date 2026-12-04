@@ -4,6 +4,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { DEFAULT_NETWORK } from "../core/config.js";
 import { readPublicFiles } from "./home.js";
 import { describeRequest, measureRequest, recordSession, type RequestInfo } from "../core/metrics.js";
+import { argsForLog, ipForLog } from "../core/privacy.js";
 import { createServer } from "./server.js";
 import { shutdownTelemetry } from "../telemetry.js";
 
@@ -86,13 +87,13 @@ function logRequest(req: IncomingMessage, res: ServerResponse, path: string, sta
     JSON.stringify({
       level: "info",
       msg: "mcp_request",
-      ip: clientIp(req),
+      ip: ipForLog(clientIp(req)),
       country: header(req, "cf-ipcountry"),
       ua: header(req, "user-agent"),
       http: `${req.method} ${path.slice(0, 100)}`,
       method,
       tool: method === "tools/call" ? params?.name : undefined,
-      args: method === "tools/call" ? JSON.stringify(params?.arguments ?? {}).slice(0, 1024) : undefined,
+      args: method === "tools/call" ? argsForLog(params?.arguments).slice(0, 1024) : undefined,
       client: clientName ? `${clientName}/${clientVersion}` : undefined,
       protocol: protocolVersion,
       // 499: the client went away before the response was sent

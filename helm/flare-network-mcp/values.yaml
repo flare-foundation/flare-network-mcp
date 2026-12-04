@@ -14,6 +14,12 @@ app:
   port: 3000 # pod port; the Service and route use 80
   healthPath: /health
 
+# Request logs and traces. anonymize replaces caller IPs, addresses and hashes with daily pseudonyms.
+logs:
+  anonymize: false
+  secretName: "" # set by infra: a Secret with key MCP_LOG_SECRET, so every pod gives one caller the same pseudonym
+  secretChecksum: "" # set by infra; a new value restarts the pods with the rotated secret
+
 # OTLP traces and metrics to Alloy; logs stay on stdout.
 otel:
   enabled: true

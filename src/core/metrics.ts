@@ -2,7 +2,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { SUPPORTED_PROTOCOL_VERSIONS, type ServerContext } from "@modelcontextprotocol/server";
 import { type Attributes, metrics, SpanKind, SpanStatusCode, trace } from "@opentelemetry/api";
 import { NETWORKS as NETWORK_NAMES } from "./config.js";
-import { describeError, toJson } from "./format.js";
+import { describeError } from "./format.js";
+import { argsForLog, forLog } from "./privacy.js";
 
 const meter = metrics.getMeter("flare-mcp");
 const tracer = trace.getTracer("flare-mcp");
@@ -107,7 +108,7 @@ export function instrument<A, R>(
       ...attributes,
       ...(requestId !== undefined ? { "jsonrpc.request.id": String(requestId) } : {}),
       // A string, not an AnyValue map: Tempo can't search inside maps.
-      "gen_ai.tool.call.arguments": toJson(input ?? {}, 0).slice(0, MAX_TEXT),
+      "gen_ai.tool.call.arguments": argsForLog(input).slice(0, MAX_TEXT),
     };
     const start = performance.now();
     return tracer.startActiveSpan(`tools/call ${name}`, { kind: SpanKind.SERVER, attributes: spanAttributes }, async (span) => {
@@ -115,10 +116,10 @@ export function instrument<A, R>(
         return await run(input, ctx);
       } catch (error) {
         attributes["error.type"] = error instanceof Error ? error.name : "_OTHER";
-        span.recordException(error instanceof Error ? error : String(error));
-        span
-          .setAttribute("error.type", attributes["error.type"])
-          .setStatus({ code: SpanStatusCode.ERROR, message: describeError(error).slice(0, MAX_TEXT) });
+        const message = forLog(describeError(error)).slice(0, MAX_TEXT);
+        const stack = error instanceof Error && error.stack ? forLog(error.stack) : undefined;
+        span.recordException({ name: String(attributes["error.type"]), message, stack });
+        span.setAttribute("error.type", attributes["error.type"]).setStatus({ code: SpanStatusCode.ERROR, message });
         throw error;
       } finally {
         span.end();
