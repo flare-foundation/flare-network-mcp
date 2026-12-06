@@ -18,12 +18,15 @@ spec:
     metadata:
       labels:
         {{- include "flare-network-mcp.selectorLabels" . | nindent 8 }}
-      {{- if .Values.otel.enabled }}
       annotations:
+        {{- if .Values.otel.enabled }}
         telemetry.flare.network/otel: "true"
         telemetry.flare.network/profile: {{ .Values.otel.profile | quote }}
         telemetry.flare.network/non-otel-container: {{ .Chart.Name | quote }}
-      {{- end }}
+        {{- end }}
+        {{- if and .Values.logs.anonymize .Values.logs.secretChecksum }}
+        flare.network/log-secret: {{ .Values.logs.secretChecksum | quote }}
+        {{- end }}
     spec:
       serviceAccountName: {{ .Release.Name }}
       automountServiceAccountToken: false
@@ -71,6 +74,17 @@ spec:
               value: {{ .Values.app.port | quote }}
             - name: MCP_ALLOWED_HOSTS
               value: {{ join "," .Values.hostnames | quote }}
+            {{- if .Values.logs.anonymize }}
+            - name: MCP_LOG_ANONYMIZE
+              value: "true"
+            {{- if .Values.logs.secretName }}
+            - name: MCP_LOG_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.logs.secretName }}
+                  key: MCP_LOG_SECRET
+            {{- end }}
+            {{- end }}
             {{- if .Values.otel.enabled }}
             - name: OTEL_SERVICE_NAME
               value: {{ .Release.Name | quote }}

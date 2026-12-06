@@ -65,6 +65,9 @@ export const DEFAULT_NETWORK: NetworkName = (() => {
 export const VERIFIER_API_KEY = env("FLARE_VERIFIER_API_KEY") ?? PUBLIC_VERIFIER_API_KEY;
 export const DA_LAYER_API_KEY = env("FLARE_DA_LAYER_API_KEY");
 
+export const LOG_ANONYMIZE = /^(1|true|yes)$/i.test(env("MCP_LOG_ANONYMIZE") ?? "");
+export const LOG_SECRET = env("MCP_LOG_SECRET");
+
 export function getNetworkConfig(network?: NetworkName): NetworkConfig {
   return NETWORK_CONFIGS[network ?? DEFAULT_NETWORK];
 }

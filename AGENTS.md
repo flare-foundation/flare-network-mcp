@@ -33,7 +33,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 pnpm install
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsc → dist/
-pnpm run test:unit     # defineTool, metrics and fetchJson against dist/, no network. Merge requests run this
+pnpm run test:unit     # defineTool, metrics, fetchJson and log privacy against dist/, no network. Merge requests run this
 pnpm run test:e2e      # live read-only checks against dist/. Merge requests run this
 pnpm run dev           # stdio from source (tsx)
 pnpm run dev:http      # HTTP from source
@@ -42,7 +42,7 @@ pnpm run lint:check    # oxlint
 pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs)) covers `defineTool`, metrics and `fetchJson`; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs), [`scripts/privacy.test.mjs`](scripts/privacy.test.mjs)) covers `defineTool`, metrics, `fetchJson` and log privacy; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -67,6 +67,7 @@ src/
     tx.ts             # unsigned transaction + eth_call simulation
     format.ts         # JSON with bigints, error text, amounts
     metrics.ts        # request and tool metrics
+    privacy.ts        # tool arguments, IPs and error text for logs and spans: secrets redacted, pseudonyms in production
   protocols/          # protocol logic used by the tools (fassets, fdc, ftso, fcc, smart-accounts, …)
   tools/              # MCP tool registration (thin)
     common.ts         # shared zod params, output schemas and annotations
@@ -100,7 +101,7 @@ The server is read-only on every transport. Transaction builders return `to`, `d
 - FCC has no transaction builder. Instructions are sent only by an extension's own InstructionSender.
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
-- Do not log private keys or API keys.
+- Do not log private keys or API keys. Tool arguments, caller IPs and error text reach logs and spans only through `argsForLog`, `ipForLog` and `forLog` (`src/core/privacy.ts`). They always redact Web2Json headers, query parameters, body and URL queries, shorten hex longer than 64 bytes, and with `MCP_LOG_ANONYMIZE` (production) replace IPs, addresses and hashes with daily pseudonyms.
 
 ### Git workflow
 

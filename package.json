@@ -22,7 +22,7 @@
     "start": "node dist/index.js",
     "start:http": "node --import ./dist/telemetry.js dist/index.js --http",
     "typecheck": "tsc --noEmit",
-    "test:unit": "node --test --test-reporter=spec scripts/metrics.test.mjs scripts/upstream.test.mjs",
+    "test:unit": "node --test --test-reporter=spec scripts/metrics.test.mjs scripts/upstream.test.mjs scripts/privacy.test.mjs",
     "test:e2e": "node --test --test-timeout=600000 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit.xml scripts/e2e.test.mjs",
     "inspect": "pnpm dlx @modelcontextprotocol/inspector@1.0.7 node --import tsx src/index.ts",
     "inspect:dist": "pnpm run build && pnpm dlx @modelcontextprotocol/inspector@1.0.7 node dist/index.js"
