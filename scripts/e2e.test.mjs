@@ -34,7 +34,6 @@ const MODERN_VERSION = "2026-07-28";
 /** Tools that compute locally and call no external service (pureAnnotations). */
 const PURE_TOOLS = [
   "ftso_feed_id",
-  "fdc_decode_web2json",
   "fdc_lookup_attestation_type",
   "sa_decode_instruction",
   "network_get_info",
@@ -57,15 +56,6 @@ const TRANSIENT =
 const RETRY_DELAYS_MS = [10_000, 30_000];
 /** Pause before every call. The public Flare RPC answers 429 when the whole suite runs without one. */
 const CALL_GAP_MS = 300;
-const WEB2_ABI = {
-  components: [
-    { internalType: "string", name: "title", type: "string" },
-    { internalType: "uint256", name: "id", type: "uint256" },
-  ],
-  name: "dto",
-  type: "tuple",
-};
-
 /** @type {Client} */
 let client;
 /** Values kept by earlier steps for later ones. */
@@ -362,7 +352,7 @@ const steps = [
   { tool: "fassets_get_core_vault_info", expect: { coreVaultUnderlyingAddress: from("mintDestination") } },
   { tool: "fassets_get_balance", args: { address: ACCOUNT } },
   { tool: "fassets_get_redemption_request", run: redemptionRequest },
-  { tool: "fdc_lookup_attestation_type", expect: { attestationTypes: (r) => r?.some((t) => t.attestationType === "Web2Json") } },
+  { tool: "fdc_lookup_attestation_type", expect: { attestationTypes: (r) => r?.some((t) => t.attestationType === "EVMTransaction") } },
   { tool: "fdc_get_round_status" },
   {
     tool: "fdc_prepare_request",
@@ -371,22 +361,6 @@ const steps = [
     save: { attestationRequest: "abiEncodedRequest" },
   },
   { tool: "fdc_prepare_evm_transaction", args: (c) => ({ transactionHash: c.txHash }), expect: { abiEncodedRequest: has0x } },
-  // Mainnet Web2Json only accepts the Ignite source, which the server does not use. Coston2 accepts PublicWeb2.
-  {
-    tool: "fdc_prepare_web2json",
-    args: {
-      network: "coston2",
-      url: "https://jsonplaceholder.typicode.com/todos/1",
-      postProcessJq: "{title: .title, id: (.id | tonumber)}",
-      abiSignature: WEB2_ABI,
-    },
-    expect: { abiEncodedRequest: has0x },
-  },
-  {
-    tool: "fdc_decode_web2json",
-    args: { abiEncodedData: encodeAbiParameters([WEB2_ABI], [{ title: "flare", id: 1n }]), abiSignature: WEB2_ABI },
-    expect: { "decoded.title": "flare", "decoded.id": 1 },
-  },
   { tool: "fdc_get_proof", run: fdcProof },
   { tool: "fdc_verify_proof", args: (c) => c.fdc, expect: { valid: true } },
   { tool: "ftso_list_feeds" },
@@ -530,14 +504,14 @@ const RESOURCES = [
   "feeds://flare",
   "fdc://attestation-types",
   "proposals://index",
-  "fdc://attestation-types/Web2Json",
+  "fdc://attestation-types/EVMTransaction",
 ];
 // Every skills/<name>/SKILL.md is served as a skill and as the prompt of the same name. Throws if skills/ is missing.
 const SKILLS = readdirSync(new URL("../skills", import.meta.url), { withFileTypes: true })
   .filter((entry) => entry.isDirectory() && existsSync(new URL(`../skills/${entry.name}/SKILL.md`, import.meta.url)))
   .map((entry) => entry.name)
   .sort();
-const PROMPTS = [...SKILLS, "fdc-attest-web2json"];
+const PROMPTS = SKILLS;
 const missing = (wanted, listed) => wanted.filter((name) => !listed.includes(name));
 
 before(async () => {
@@ -548,6 +522,24 @@ before(async () => {
 after(() => client?.close());
 
 describe("catalog", () => {
+  it("retired Web2Json support is unavailable, including generic FDC requests", async () => {
+    const { tools } = await client.listTools();
+    assert.ok(!tools.some((tool) => /web2/i.test(tool.name)));
+    const { prompts } = await client.listPrompts();
+    assert.ok(!prompts.some((prompt) => /web2/i.test(prompt.name)));
+    const { resources } = await client.listResources();
+    assert.ok(!resources.some((resource) => /web2/i.test(resource.uri)));
+    await assert.rejects(client.readResource({ uri: "fdc://attestation-types/Web2Json" }));
+    for (const args of [
+      { attestationType: "Web2Json", requestBody: { url: "https://example.com" } },
+      { attestationType: "AddressValidity", sourceChain: "web2", requestBody: {} },
+    ]) {
+      const outcome = await call("fdc_prepare_request", args);
+      assert.ok(!outcome.ok, "retired attestation type and source must fail input validation");
+      assert.match(outcome.text, /Invalid|validation/i);
+    }
+  });
+
   it("initialize reports flare-mcp", () => assert.equal(client.getServerVersion()?.name, "flare-mcp"));
   it("serverInfo.version is the release version in package.json and Chart.yaml", () => {
     const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
@@ -595,7 +587,7 @@ describe("catalog", () => {
       [],
       "resources/list is missing entries",
     );
-    for (const uri of ["networks://index", "fdc://attestation-types/Web2Json"])
+    for (const uri of ["networks://index", "fdc://attestation-types/EVMTransaction"])
       JSON.parse((await client.readResource({ uri })).contents[0].text);
   });
 
@@ -621,7 +613,6 @@ describe("catalog", () => {
     // Sorted copies: the SDK orders by URI, which differs from name order for names like mint and mint-fxrp.
     const names = skills.map((skill) => skill.frontmatter.name).sort();
     assert.deepEqual(names, SKILLS, "skills/list names");
-    assert.equal(names.includes("fdc-attest-web2json"), false);
     assert.deepEqual(skills.map((skill) => skill.uri).sort(), SKILLS.map((name) => `skill://${name}/SKILL.md`).sort());
   });
 });

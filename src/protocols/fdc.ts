@@ -14,17 +14,15 @@ export const ATTESTATION_TYPES = [
   "ConfirmedBlockHeightExists",
   "AddressValidity",
   "EVMTransaction",
-  "Web2Json",
 ] as const;
 export type AttestationType = (typeof ATTESTATION_TYPES)[number];
 
-/** Verifier sources: UTXO/XRPL chains, EVM chains (EVMTransaction) and web2 (Web2Json). */
-export const SOURCE_CHAINS = ["xrp", "btc", "doge", "eth", "flr", "sgb", "web2"] as const;
+/** Verifier sources: UTXO/XRPL chains, EVM chains (EVMTransaction). */
+export const SOURCE_CHAINS = ["xrp", "btc", "doge", "eth", "flr", "sgb"] as const;
 export type SourceChain = (typeof SOURCE_CHAINS)[number];
 
-/** The source an attestation type uses when none is given: web2 for Web2Json, this network's own chain for EVMTransaction, else XRPL. */
+/** The source an attestation type uses when none is given: this network's own chain for EVMTransaction, else XRPL. */
 export function defaultSourceChain(network: NetworkName, attestationType: AttestationType): SourceChain {
-  if (attestationType === "Web2Json") return "web2";
   if (attestationType === "EVMTransaction") return network === "songbird" || network === "coston" ? "sgb" : "flr";
   return "xrp";
 }
@@ -34,7 +32,6 @@ const toBytes32 = (s: string) => toHex(s, { size: 32 });
 
 function sourceInfo(network: NetworkName, chain: SourceChain) {
   const cfg = getNetworkConfig(network);
-  if (chain === "web2") return { sourceId: "PublicWeb2", verifierBase: `${cfg.verifierUrl}/verifier/web2` };
   const ids = { xrp: "XRP", btc: "BTC", doge: "DOGE", eth: "ETH", flr: "FLR", sgb: "SGB" } as const;
   const id = cfg.testnet ? `test${ids[chain]}` : ids[chain];
   const path = chain === "btc" && cfg.testnet ? "btc_testnet4" : chain;
@@ -189,21 +186,6 @@ const ATTESTATION_TYPE_INFO: Record<AttestationType, AttestationTypeInfo> = {
       logIndices: [],
     },
     usedFor: "Acting on Ethereum (or Flare/Songbird) events in a Flare contract.",
-  },
-  Web2Json: {
-    summary: "The result of fetching a public Web2 JSON API, transformed with a jq filter and ABI-encoded into a struct.",
-    sources: ["web2"],
-    prepareWith: "fdc_prepare_web2json",
-    exampleRequestBody: {
-      url: "https://api.example.com/data",
-      httpMethod: "GET",
-      headers: "{}",
-      queryParams: "{}",
-      body: "{}",
-      postProcessJq: "{name: .name, height: .height}",
-      abiSignature: '{"components":[…],"name":"dto","type":"tuple"}',
-    },
-    usedFor: "Bringing off-chain API data (prices, weather, sports results) on-chain.",
   },
 };
 

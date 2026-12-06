@@ -33,7 +33,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 pnpm install
 pnpm run typecheck     # tsc --noEmit
 pnpm run build         # tsc → dist/
-pnpm run test:unit     # defineTool, metrics, fetchJson and log privacy against dist/, no network. Merge requests run this
+pnpm run test:unit     # defineTool, metrics, fetchJson, log privacy and abuse guards against dist/, no network. Merge requests run this
 pnpm run test:e2e      # live read-only checks against dist/. Merge requests run this
 pnpm run dev           # stdio from source (tsx)
 pnpm run dev:http      # HTTP from source
@@ -42,7 +42,7 @@ pnpm run lint:check    # oxlint
 pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs), [`scripts/privacy.test.mjs`](scripts/privacy.test.mjs)) covers `defineTool`, metrics, `fetchJson` and log privacy; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs), [`scripts/privacy.test.mjs`](scripts/privacy.test.mjs), [`scripts/hardening.test.mjs`](scripts/hardening.test.mjs)) covers `defineTool`, metrics, `fetchJson`, log privacy, the rate limit and refused URLs; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -101,7 +101,7 @@ The server is read-only on every transport. Transaction builders return `to`, `d
 - FCC has no transaction builder. Instructions are sent only by an extension's own InstructionSender.
 - This server never submits an XRPL transaction and never sets a destination tag on a Smart Accounts Core Vault payment. Return the payment for the user to sign.
 - Do not read `.env`. Configuration examples belong in `.env.example`.
-- Do not log private keys or API keys. Tool arguments, caller IPs and error text reach logs and spans only through `argsForLog`, `ipForLog` and `forLog` (`src/core/privacy.ts`). They always redact Web2Json headers, query parameters, body and URL queries, shorten hex longer than 64 bytes, and with `MCP_LOG_ANONYMIZE` (production) replace IPs, addresses and hashes with daily pseudonyms.
+- Do not log private keys or API keys. Tool arguments, caller IPs and error text reach logs and spans only through `argsForLog`, `ipForLog` and `forLog` (`src/core/privacy.ts`). They always redact URL queries, shorten hex longer than 64 bytes, and with `MCP_LOG_ANONYMIZE` (production) replace IPs, addresses and hashes with daily pseudonyms.
 
 ### Git workflow
 
@@ -145,6 +145,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 - A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
+- MCP POSTs are rate limited per caller IP (`MCP_RATE_LIMIT_PER_MINUTE`, in `src/server/http.ts`) before the body is read. Refuse likely abuse through `recordBlocked` (`src/core/metrics.ts`): it counts `mcp.blocked` by `reason` and puts `blocked` on the request's log line, which is what alerting watches. Add a reason there for a new refusal.
 - The GKE gateway ends a request after 30 s (`timeoutSec` in `backendpolicy.yaml`). A tool that waits must stop at `MAX_WAIT_SECONDS` (20 s over HTTP) and return `pending` with a `nextStep`, stop when the `signal` from `defineTool` aborts, and give each upstream `fetch` a timeout.
 - The image builds with `docker build -t flare-mcp .` from the lockfile (`pnpm install --frozen-lockfile`), runs on distroless Node 24 as UID 10001 (matching `runAsUser` in the Helm chart), and configures the network through environment variables. Do not bake secrets or a network-specific config file into the image.
 
@@ -178,6 +179,7 @@ Treat signing and XRPL payment construction as critical.
 - Smart Accounts payment builders must not set an XRPL destination tag.
 - Do not add an FCC tool that submits an instruction. Only an extension's InstructionSender may do that.
 - Do not add a tool that signs or submits an XRPL transaction.
+- A `fetch` whose URL a caller or the chain influences must check the host and must not follow redirects (`redirect: "manual"`, 3xx is an error), like `docs_fetch` and the FCC proxy. A followed redirect skips the host check.
 
 ## agents: infrastructure
 

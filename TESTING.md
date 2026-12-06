@@ -24,8 +24,9 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 - `initialize` reports the server name `flare-mcp`.
 - `tools/list` succeeds. Every tool has `readOnlyHint: true`, an object `inputSchema`, an object `outputSchema`, and no `execute` property. The listed names match the table below exactly, so a new tool fails until it has a row in the script's `steps` table. Transaction builders are called and must return a prepared transaction.
 - The tools with `openWorldHint: false` are exactly `PURE_TOOLS` in the script (local encoders and decoders). Every builder (`*_build_*` and `sa_encode_instruction`) has `destructiveHint: false` and `openWorldHint: true`.
-- Resources include `networks://index`, `contracts://flare`, `feeds://flare`, `fdc://attestation-types`, `proposals://index`, and `fdc://attestation-types/Web2Json`. `networks://index` and `fdc://attestation-types/Web2Json` are read and parsed as JSON.
-- Prompts include `mint-fxrp`, `redeem-fxrp`, `fdc-attest-web2json`, `delegate-and-claim`, and `choose-validator`. `mint-fxrp` returns messages.
+- Resources include `networks://index`, `contracts://flare`, `feeds://flare`, `fdc://attestation-types`, `proposals://index`, and `fdc://attestation-types/EVMTransaction`. `networks://index` and `fdc://attestation-types/EVMTransaction` are read and parsed as JSON.
+- Prompts include `mint-fxrp`, `redeem-fxrp`, `delegate-and-claim`, and `choose-validator`. `mint-fxrp` returns messages.
+- Retired Web2Json tools, prompts and resources are absent; generic FDC requests reject the retired attestation type and source.
 
 ## Read-only tools
 
@@ -57,12 +58,10 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `fassets_get_core_vault_info` | Core Vault underlying address is the mint payment destination |
 | `fassets_get_balance` | Returns the registry address balance. Zero is a success |
 | `fassets_get_redemption_request` | Reads a recent request id, or the fixture id. Skipped when neither exists |
-| `fdc_lookup_attestation_type` | `attestationTypes` lists `Web2Json` |
+| `fdc_lookup_attestation_type` | `attestationTypes` lists `EVMTransaction` |
 | `fdc_get_round_status` | Returns without error |
 | `fdc_prepare_request` | AddressValidity for an XRPL address returns an `abiEncodedRequest` |
 | `fdc_prepare_evm_transaction` | That transaction hash returns an `abiEncodedRequest` with the default one confirmation |
-| `fdc_prepare_web2json` | On Coston2, a public URL returns an `abiEncodedRequest` |
-| `fdc_decode_web2json` | Decodes `{ title: "flare", id: "1" }` |
 | `fdc_get_proof` | A proof for a recent live request comes back `ready`, or the fixture proof does |
 | `fdc_verify_proof` | That proof is `valid` |
 | `ftso_list_feeds` | Returns without error |

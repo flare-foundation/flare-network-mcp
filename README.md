@@ -25,7 +25,7 @@
 - **Governance and docs:** governance proposals (FIP, SIP, STP) and Developer Hub search.
 - **[Transaction builders](#transaction-builders):** unsigned transactions with a simulation, for you to sign in your own wallet.
 - **[Resources](#resources):** networks, contract addresses, FTSO feeds, FDC attestation types, and governance proposals.
-- **[Prompts](#prompts) and [skills](#skills):** mint and redeem FXRP, delegate and claim rewards, choose a validator, and Web2Json attestations.
+- **[Prompts](#prompts) and [skills](#skills):** mint and redeem FXRP, delegate and claim rewards, and choose a validator.
 - **Networks:** `flare` (mainnet, default), `coston2`, `songbird`, and `coston`.
 - **Transports:** stdio for local clients and Streamable HTTP for remote ones.
 
@@ -240,7 +240,8 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. A browser `GET` (`Accept: text/html`) on `/` or `/mcp` is the public page |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (with `node --import ./dist/telemetry.js`) | OpenTelemetry: traces and metrics over OTLP (tool calls with their arguments and error messages, latency, clients, HTTP and upstream requests); off when unset. The other `OTEL_*` variables apply as usual. Needs Node.js >= 22.22.3 or >= 24.11.1 |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
-| `MCP_LOG_ANONYMIZE`, `MCP_LOG_SECRET` | Replace caller IPs, addresses and transaction hashes in request logs and traces with pseudonyms keyed by `MCP_LOG_SECRET` that change daily. On in production. Web2Json headers, query parameters, body and URL queries are never logged, and hex longer than 64 bytes (ABI-encoded requests) is shortened |
+| `MCP_LOG_ANONYMIZE`, `MCP_LOG_SECRET` | Replace caller IPs, addresses and transaction hashes in request logs and traces with pseudonyms keyed by `MCP_LOG_SECRET` that change daily. On in production. URL queries are never logged, and hex longer than 64 bytes (ABI-encoded requests) is shortened |
+| `MCP_RATE_LIMIT_PER_MINUTE` | MCP requests per caller IP per minute on each replica (default 120, `0` turns it off). Over it the server answers `429` with `Retry-After`. The caller IP is `CF-Connecting-IP`, then `X-Forwarded-For`, so set them in a proxy you control |
 | `MCP_ALLOW_REMOTE_EXECUTE` | Refused in HTTP mode. The server does not sign for remote callers |
 
 ## Transaction builders
@@ -345,12 +346,10 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 |---|---|
 | `fdc_prepare_request` | Build an ABI-encoded request via the verifier (`XRPPayment`, `Payment`, `AddressValidity`, `*Nonexistence`, …) and quote the fee |
 | `fdc_prepare_evm_transaction` | `EVMTransaction` request for a transaction on Ethereum, Flare, or Songbird (Sepolia, Coston2, or Coston on testnets) |
-| `fdc_prepare_web2json` | `Web2Json` request: public API URL, `postProcessJq` filter, `abiSignature` |
 | `fdc_build_attestation_request` | Transaction builder: `FdcHub.requestAttestation`, paying the fee. After the transaction is sent, the voting round is what `fdc_get_proof` needs |
 | `fdc_get_proof` | Fetch the proof from the DA Layer once it has the round, decoded into `{ merkleProof, data }`. A round the DA Layer does not have yet (about 160 s after it starts) is waited for if it fits in the wait (at most 20 s over HTTP); otherwise the result is `pending` with `retryAfterSeconds` and a `nextStep` |
 | `fdc_verify_proof` | Check a proof on-chain with `FdcVerification.verify<Type>()` |
 | `fdc_get_round_status` | Current voting round and whether a round is finalized on the Relay |
-| `fdc_decode_web2json` | Decode a Web2Json proof's `abiEncodedData` with its `abiSignature` (offline) |
 | `fdc_lookup_attestation_type` | What an attestation type proves, its source chains, the tool that prepares it, an example `requestBody`, and its request and response fields with Solidity types (from the `FdcVerification` ABI, offline). Omit the type to list all |
 
 ### FTSO (Flare Time Series Oracle)
@@ -439,7 +438,7 @@ These read the P-chain API (`https://<network>-api.flare.network/ext/P`, overrid
 | Tool | Description |
 |---|---|
 | `docs_search` | Search Developer Hub sections. BM25 ranks the heading path (×3), page title (×2), and section text (×1). Each hit is a heading path, a link with a `#anchor`, a word count, and an excerpt |
-| `docs_fetch` | Read one page as Markdown, or one section when `section` or a `#anchor` is set. A URL without `.md` is fetched as its Markdown twin |
+| `docs_fetch` | Read one page as Markdown, or one section when `section` or a `#anchor` is set. A URL without `.md` is fetched as its Markdown twin. Only `https://dev.flare.network` URLs are accepted; redirects are rejected |
 
 Both tools read the live site at `https://dev.flare.network`. Search fetches every Markdown page linked from `llms.txt`, splits it on headings, and keeps that section index in memory. Each search revalidates `llms.txt`. When its SHA-256 changes or the index is a day old, the index is rebuilt in the background and searches answer from the old one until the new one is ready. A failed rebuild is retried after five minutes. Only the first search after a start waits for the build. `docs_fetch` always loads the current page, and returns only the requested section when one is named. If the hub is rate limiting for more than 20 seconds, `docs_fetch` returns an error that says when to try again instead of waiting.
 
@@ -478,8 +477,6 @@ Workflows the server ships next to its tools. Claude and Claude Code load a skil
 | `delegate-and-claim` | Delegation status, unclaimed rewards, choose up to 2 providers, delegate, claim |
 | `choose-validator` | Compare P-chain validators by end time, uptime, fee, and stake, and recommend one |
 
-`fdc-attest-web2json` is a prompt only. It is not a skill.
-
 ## Prompts
 
 Guided workflows. Most clients show them as slash commands. Every argument is optional: the assistant asks for what is missing.
@@ -488,7 +485,6 @@ Guided workflows. Most clients show them as slash commands. Every argument is op
 |---|---|---|
 | `mint-fxrp` | `network`, `recipient`, `amount` | Minting info, XRPL payment to the Core Vault, status, then self-execute with an FDC proof if no executor did |
 | `redeem-fxrp` | `network`, `address`, `amount`, `xrplAddress` | `redeemableNow` check, redeem (with destination tag if needed), follow redemption requests, payment default if an agent misses the deadline |
-| `fdc-attest-web2json` | `network`, `url`, `data` | jq filter and ABI struct, prepare, request, proof, decode, verifying Solidity contract |
 | `delegate-and-claim` | `network`, `address` | Delegation status, unclaimed rewards, choose up to 2 providers, delegate, claim |
 | `choose-validator` | `network`, `amount`, `days` | Compare P-chain validators by end time, uptime, fee, and stake, and recommend one |
 

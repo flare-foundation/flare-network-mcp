@@ -20,6 +20,10 @@ logs:
   secretName: "" # set by infra: a Secret with key MCP_LOG_SECRET, so every pod gives one caller the same pseudonym
   secretChecksum: "" # set by infra; a new value restarts the pods with the rotated secret
 
+# MCP POSTs per caller IP per minute
+rateLimit:
+  perMinute: 120
+
 # OTLP traces and metrics to Alloy; logs stay on stdout.
 otel:
   enabled: true

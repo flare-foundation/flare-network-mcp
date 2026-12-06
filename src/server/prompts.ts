@@ -5,9 +5,6 @@ import { workflows } from "./skills.js";
 
 const networkArg = z.string().optional().describe(`flare (mainnet), coston2, songbird or coston. Default ${DEFAULT_NETWORK}.`);
 
-const CONFIRM =
-  "This server is read-only. Transaction builders return an unsigned transaction and a simulation. Show me that transaction so I can sign it in my own wallet. Do not try to broadcast it.";
-
 const user = (lines: string[]): GetPromptResult => ({
   messages: [{ role: "user", content: { type: "text", text: lines.join("\n") } }],
 });
@@ -34,10 +31,8 @@ const WORKFLOW_ARGS: Record<string, Record<string, { label: string; describe: st
   },
 };
 
-const WEB2JSON = "fdc-attest-web2json";
-
 /** Each skill is also a prompt whose text is its SKILL.md. Registering a prompt name twice throws, so later duplicates are skipped. */
-const taken = new Set([WEB2JSON]);
+const taken = new Set<string>();
 const workflowPrompts = workflows.filter(({ name }) => {
   if (!taken.has(name)) {
     taken.add(name);
@@ -47,7 +42,7 @@ const workflowPrompts = workflows.filter(({ name }) => {
   return false;
 });
 
-export const PROMPT_NAMES = [...workflowPrompts.map((workflow) => workflow.name), WEB2JSON];
+export const PROMPT_NAMES = workflowPrompts.map((workflow) => workflow.name);
 
 /** Guided multi-step workflows, exposed as MCP prompts (slash commands in most clients). */
 export function registerPrompts(server: McpServer) {
@@ -73,35 +68,4 @@ export function registerPrompts(server: McpServer) {
         ]),
     );
   }
-
-  server.registerPrompt(
-    WEB2JSON,
-    {
-      title: "Bring Web2 API data on-chain with FDC",
-      description:
-        "Design a Web2Json attestation for a public JSON API: jq filter, ABI struct, request, proof and how a contract verifies it.",
-      argsSchema: z.object({
-        network: networkArg,
-        url: z.string().optional().describe("Public JSON API URL"),
-        data: z.string().optional().describe('What to extract, e.g. "the temperature and city name"'),
-      }),
-    },
-    ({ network, url, data }) =>
-      user([
-        "Help me prove data from a Web2 JSON API on Flare with the FDC Web2Json attestation type.",
-        given("Network", network ?? "coston2 (recommended for a first try)"),
-        given("API URL", url),
-        given("Data to extract", data),
-        "",
-        "Steps:",
-        "1. fdc_lookup_attestation_type (Web2Json) to recall the request fields.",
-        "2. Propose a postProcessJq filter that returns exactly the fields I need, and the matching abiSignature tuple (Solidity types; scale decimals to integers).",
-        "3. fdc_prepare_web2json with url, httpMethod, postProcessJq and abiSignature. If the verifier rejects it, adjust the jq filter or types and retry.",
-        "4. fdc_build_attestation_request with the abiEncodedRequest (pays the request fee).",
-        "5. fdc_get_proof with the requestTxHash once the voting round finalizes (~90-180s), then fdc_decode_web2json to show me the decoded values.",
-        "6. fdc_verify_proof, and show a minimal Solidity contract that calls FdcVerification.verifyWeb2Json(proof) and abi.decodes proof.data.responseBody.abiEncodedData into my struct.",
-        "",
-        CONFIRM,
-      ]),
-  );
 }

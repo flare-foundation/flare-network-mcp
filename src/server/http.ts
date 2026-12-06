@@ -4,7 +4,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { trace } from "@opentelemetry/api";
 import { DEFAULT_NETWORK } from "../core/config.js";
 import { readPublicFiles } from "./home.js";
-import { describeRequest, measureRequest, recordSession, type RequestInfo } from "../core/metrics.js";
+import { describeRequest, measureRequest, recordBlocked, recordSession, type RequestInfo } from "../core/metrics.js";
 import { argsForLog, ipForLog } from "../core/privacy.js";
 import { createServer } from "./server.js";
 import { shutdownTelemetry } from "../telemetry.js";
@@ -82,7 +82,7 @@ const clientIp = (req: IncomingMessage) =>
 
 /** One JSON line per request, so Loki can tell who is calling (every request, unlike sampled traces). */
 function logRequest(req: IncomingMessage, res: ServerResponse, path: string, start: number, message?: McpMessage, info?: RequestInfo) {
-  const { method, protocolVersion, clientName, clientVersion } = info ?? {};
+  const { method, protocolVersion, clientName, clientVersion, blocked } = info ?? {};
   const params = message?.params;
   console.log(
     JSON.stringify({
@@ -100,6 +100,7 @@ function logRequest(req: IncomingMessage, res: ServerResponse, path: string, sta
       // 499: the client went away before the response was sent
       status: res.writableFinished ? res.statusCode : 499,
       ms: Math.round(performance.now() - start),
+      blocked,
     }),
   );
 }
@@ -128,6 +129,19 @@ export async function startHttpServer() {
       "MCP_ALLOW_REMOTE_EXECUTE is refused in HTTP mode. This server does not authenticate callers, so a reachable signer could be spent by anyone.",
     );
   }
+  // MCP POSTs per caller IP per clock minute, counted on each replica; 0 turns it off. A new minute drops the counts.
+  const rateLimit = Number(env("MCP_RATE_LIMIT_PER_MINUTE") ?? 120);
+  if (!(rateLimit >= 0)) throw new Error(`MCP_RATE_LIMIT_PER_MINUTE must be 0 or more, got "${env("MCP_RATE_LIMIT_PER_MINUTE")}".`);
+  let minute = 0;
+  let counts = new Map<string, number>();
+  /** Counts a request from `ip`. Returns 0, or the seconds until the next minute when `ip` is over the limit. */
+  const retryAfterFor = (ip: string) => {
+    const now = Date.now();
+    if (Math.floor(now / 60_000) !== minute) [minute, counts] = [Math.floor(now / 60_000), new Map()];
+    const count = (counts.get(ip) ?? 0) + 1;
+    counts.set(ip, count);
+    return rateLimit > 0 && count > rateLimit ? Math.ceil((60_000 - (now % 60_000)) / 1000) : 0;
+  };
   const { homePage, favicon } = readPublicFiles();
   const onerror = (error: Error) => console.error("MCP request failed:", error);
   const mcp = createMcpHandler(createServer, { legacy: "stateless", onerror });
@@ -169,6 +183,15 @@ export async function startHttpServer() {
     if (req.method !== "POST") {
       // Stateless server: no standalone SSE stream (GET) and no sessions to delete (DELETE).
       rpcError(res, 405, "Method not allowed", { Allow: "POST" });
+      return;
+    }
+
+    // Before the body is read, so a flood is cheap. The IP is only trustworthy behind Cloudflare, as in production.
+    const retryAfter = retryAfterFor(clientIp(req) ?? "unknown");
+    if (retryAfter > 0) {
+      info = { blocked: "rate_limited" };
+      recordBlocked("rate_limited");
+      rpcError(res, 429, `Too many requests. Try again in ${retryAfter} s.`, { "Retry-After": String(retryAfter) });
       return;
     }
 

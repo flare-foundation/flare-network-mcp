@@ -13,6 +13,7 @@ const operationDuration = meter.createHistogram("mcp.server.operation.duration",
   advice: { explicitBucketBoundaries: [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60, 120, 300] },
 });
 const sessions = meter.createCounter("mcp.sessions", { description: "MCP connections (initialize or server/discover) by client name" });
+const blocked = meter.createCounter("mcp.blocked", { description: "Requests refused as likely abuse, by reason" });
 
 const NETWORKS = new Set<string>(NETWORK_NAMES);
 const MAX_CLIENTS = 50;
@@ -33,8 +34,21 @@ const METHODS = new Set([
 ]);
 const ENVELOPE = "io.modelcontextprotocol/";
 
-export type RequestInfo = { method?: string; protocolVersion?: string; clientName?: string; clientVersion?: string };
+/**
+ * Why a caller was refused: over the rate limit, or a docs URL off the docs origin.
+ * Only caller input, so a burst means probing.
+ */
+export type BlockReason = "rate_limited" | "docs_origin";
+
+export type RequestInfo = { method?: string; protocolVersion?: string; clientName?: string; clientVersion?: string; blocked?: BlockReason };
 const currentRequest = new AsyncLocalStorage<RequestInfo>();
+
+/** Counts a refusal and marks the current request, so its `mcp_request` log line carries `blocked`. */
+export function recordBlocked(reason: BlockReason) {
+  blocked.add(1, { reason });
+  const request = currentRequest.getStore();
+  if (request) request.blocked = reason;
+}
 
 const knownVersion = (v: unknown) => (typeof v !== "string" ? undefined : PROTOCOL_VERSIONS.has(v) ? v : "other");
 const text = (v: unknown) => (typeof v === "string" && v ? v.slice(0, 100) : undefined);
