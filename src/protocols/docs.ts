@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { setTimeout as sleep } from "node:timers/promises";
+import { recordBlocked } from "../core/metrics.js";
 import {
   buildSearchIndex,
   parseDocSections,
@@ -62,7 +63,10 @@ function pageUrl(input: string): string {
 function docsFileUrl(input: string): string {
   if (!URL.canParse(input)) throw new Error(`Expected an absolute docs URL, got "${input}".`);
   const url = new URL(input);
-  if (url.origin !== DOCS_ORIGIN) throw new Error(`Only ${DOCS_ORIGIN} pages can be fetched.`);
+  if (url.origin !== DOCS_ORIGIN) {
+    recordBlocked("docs_origin");
+    throw new Error(`Only ${DOCS_ORIGIN} pages can be fetched.`);
+  }
   url.hash = "";
   url.search = "";
   if (url.pathname === "/") url.pathname = "/index.md";
@@ -90,6 +94,7 @@ const listDocs = shared(async (): Promise<DocEntry[]> => {
         "Cache-Control": "no-cache",
         ...(indexCache?.etag ? { "If-None-Match": indexCache.etag } : {}),
       },
+      redirect: "manual", // a redirect is not ok below, so it is an error
       signal: AbortSignal.timeout(15_000),
     });
     if (res.status === 304 && indexCache) return indexCache.entries;
@@ -107,8 +112,11 @@ const listDocs = shared(async (): Promise<DocEntry[]> => {
   }
 });
 
-/** `undefined` means 404. Throws instead of waiting longer than `maxWaitMs` for a rate limit to end. */
-async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise<{ text: string; type: string } | undefined> {
+/**
+ * `undefined` means 404. Throws instead of waiting longer than `maxWaitMs` for a rate limit to end.
+ * A redirect is an error: the origin check in `docsFileUrl` covers only the first URL. Exported for the unit tests.
+ */
+export async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise<{ text: string; type: string } | undefined> {
   for (let attempt = 0; ; attempt++) {
     const paused = resumeAt - Date.now();
     if (paused > maxWaitMs)
@@ -117,6 +125,7 @@ async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise
 
     const res = await fetch(url, {
       headers: { Accept: "text/plain, text/markdown", "User-Agent": "flare-mcp" },
+      redirect: "manual",
       signal: AbortSignal.timeout(15_000),
     }).catch((error: unknown): undefined => {
       if (attempt >= FETCH_RETRIES) throw error;
@@ -124,6 +133,8 @@ async function fetchDocFile(url: string, maxWaitMs = MAX_RETRY_WAIT_MS): Promise
     if (res?.ok) return { text: await res.text(), type: res.headers.get("content-type") ?? "" };
 
     await res?.body?.cancel().catch(() => {});
+    if (res && res.status >= 300 && res.status < 400)
+      throw new Error(`Docs site redirected ${url} (${res.status}). Redirects are not followed.`);
     if (res?.status === 404) return undefined;
     if (res && (!RETRY_STATUS.has(res.status) || attempt >= FETCH_RETRIES)) throw new Error(`Docs site returned ${res.status} for ${url}.`);
     const wait = Number(res?.headers.get("retry-after")) * 1000 || 500 * 2 ** attempt;

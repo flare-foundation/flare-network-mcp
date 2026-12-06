@@ -1,10 +1,11 @@
 import { resolve4, resolve6 } from "node:dns/promises";
 import https from "node:https";
-import { BlockList, isIP } from "node:net";
+import { isIP } from "node:net";
 import { hexToString, isHex, keccak256, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { iFlareTeeManagerAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
 import type { NetworkName } from "../core/config.js";
+import { isBlockedAddress, isNonPublicHost, normalizeHost } from "../core/net.js";
 import { getContractAddress } from "../core/registry.js";
 
 /** Public extension ids start here; lower ids are reserved for Flare system extensions. */
@@ -103,49 +104,6 @@ export async function describeTeeMachine(network: NetworkName, teeId: Address) {
 
 const MAX_PROXY_BODY = 256 * 1024;
 
-/**
- * Non-global addresses. `::/96` is the unspecified address, loopback, and the deprecated
- * IPv4-compatible range. `::ffff:0:0/96` is not listed here: Node treats an IPv4 check as mapped,
- * so that prefix would block every public IPv4 address. An IPv6 check of a mapped address still
- * matches the IPv4 rules below.
- */
-const blockedAddresses = new BlockList();
-for (const [address, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
-] as const) {
-  blockedAddresses.addSubnet(address, prefix, "ipv4");
-}
-for (const [address, prefix] of [
-  ["::", 96],
-  ["64:ff9b::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001::", 32],
-  ["2001:2::", 48],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["fc00::", 7],
-  ["fe80::", 10],
-  ["ff00::", 8],
-] as const) {
-  blockedAddresses.addSubnet(address, prefix, "ipv6");
-}
-
-const blockedHost = /^(localhost|metadata\.goog)$|\.(localhost|local|localdomain|internal|cluster\.local|home\.arpa|onion)$/i;
-
 function refuseProxy(host: string, resolved = false): never {
   const name = JSON.stringify(host);
   throw new Error(
@@ -158,17 +116,13 @@ function refuseProxy(host: string, resolved = false): never {
 function publicAddress(address: string, host: string): { address: string; family: 4 | 6 } {
   const version = isIP(address);
   if (version !== 4 && version !== 6) refuseProxy(host);
-  if (blockedAddresses.check(address, version === 4 ? "ipv4" : "ipv6")) refuseProxy(host, host !== address);
+  if (isBlockedAddress(address)) refuseProxy(host, host !== address);
   return { address, family: version };
 }
 
 function proxyHost(hostname: string): string {
-  let host = hostname.toLowerCase();
-  if (host.startsWith("[") && host.endsWith("]")) host = host.slice(1, -1);
-  if (host.endsWith(".")) host = host.slice(0, -1);
-  if (!host || (!isIP(host) && (!host.includes(".") || blockedHost.test(host) || host.split(".").some((label) => label === "")))) {
-    refuseProxy(host || hostname);
-  }
+  const host = normalizeHost(hostname);
+  if (isNonPublicHost(host)) refuseProxy(host || hostname);
   return host;
 }
 

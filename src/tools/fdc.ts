@@ -1,4 +1,4 @@
-import { decodeAbiParameters, formatEther, zeroAddress, type AbiParameter, type Hex } from "viem";
+import { formatEther, zeroAddress } from "viem";
 import { z } from "zod";
 import { iFdcHubAbi, iFdcRequestFeeConfigurationsAbi } from "../core/abis.js";
 import { getPublicClient } from "../core/clients.js";
@@ -67,21 +67,6 @@ async function prepareWithFee(
   };
 }
 
-/** Web2Json abiSignature: a Solidity ABI tuple parameter, given as an object or JSON string. */
-const abiSignatureParam = z
-  .union([z.string(), z.record(z.string(), z.unknown())])
-  .transform((v) => (typeof v === "string" ? v : JSON.stringify(v)))
-  .describe(
-    'ABI tuple describing the struct the postProcessJq output is encoded as, e.g. {"components":[{"internalType":"string","name":"name","type":"string"},{"internalType":"uint256","name":"height","type":"uint256"}],"internalType":"struct Dto","name":"dto","type":"tuple"}',
-  );
-
-const jsonMapParam = (description: string) =>
-  z
-    .union([z.string(), z.record(z.string(), z.unknown())])
-    .optional()
-    .transform((v) => (v === undefined ? "{}" : typeof v === "string" ? v : JSON.stringify(v)))
-    .describe(description);
-
 const preparedRequestOut = z.object({
   network: networkOut,
   attestationType: z.enum(ATTESTATION_TYPES),
@@ -116,14 +101,11 @@ export function registerFdcTools(tools: ToolList) {
       description:
         "Build an ABI-encoded FDC attestation request via the Flare verifier and quote the FdcHub request fee. For minting via the Core Vault use attestationType=XRPPayment with the XRPL transactionId. " +
         "For legacy minting use Payment. For AddressValidity pass address. For redemption defaults use XRPPaymentNonexistence / ReferencedPaymentNonexistence with a custom requestBody. " +
-        "For EVM transactions use fdc_prepare_evm_transaction, for Web2 APIs fdc_prepare_web2json.",
+        "For EVM transactions use fdc_prepare_evm_transaction.",
       inputSchema: z.object({
         network: networkParam,
         attestationType: z.enum(ATTESTATION_TYPES).describe("FDC attestation type"),
-        sourceChain: z
-          .enum(SOURCE_CHAINS)
-          .optional()
-          .describe("Verifier source (default: xrp; web2 for Web2Json; this network's chain for EVMTransaction)"),
+        sourceChain: z.enum(SOURCE_CHAINS).optional().describe("Verifier source (default: xrp; this network's chain for EVMTransaction)"),
         transactionId: txIdParam.optional(),
         proofOwner: optionalAddressParam("XRPPayment only: address allowed to use the proof (default zero address = anyone)"),
         address: z.string().optional().describe("AddressValidity only: the address to validate on the source chain"),
@@ -151,10 +133,7 @@ export function registerFdcTools(tools: ToolList) {
         } else if (attestationType === "Payment") {
           if (!transactionId) throw new Error("Provide transactionId or requestBody.");
           body = { transactionId, inUtxo: "0", utxo: "0" };
-        } else
-          throw new Error(
-            `${attestationType} needs an explicit requestBody${attestationType === "Web2Json" ? " (or use fdc_prepare_web2json)" : ""}.`,
-          );
+        } else throw new Error(`${attestationType} needs an explicit requestBody.`);
       }
       return prepareWithFee(cfg.name, sourceChain ?? defaultSourceChain(cfg.name, attestationType), attestationType, body, signal);
     },
@@ -245,42 +224,6 @@ export function registerFdcTools(tools: ToolList) {
           listEvents,
           logIndices: [...logIndices].sort((a, b) => a - b),
         },
-        signal,
-      );
-    },
-  );
-
-  defineTool(
-    tools,
-    "fdc_prepare_web2json",
-    {
-      title: "FDC: prepare Web2Json request",
-      description:
-        "Build a Web2Json attestation request: data providers fetch a public Web2 API, transform the JSON with postProcessJq (restricted jq: no def, as-bindings, assignment, reduce or recurse) " +
-        "and ABI-encode the result with abiSignature. The proof's responseBody.abiEncodedData can be decoded with fdc_decode_web2json. Returns the abiEncodedRequest and request fee.",
-      inputSchema: z.object({
-        network: networkParam,
-        url: z.string().url().describe("Public HTTPS API URL"),
-        httpMethod: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional().describe("HTTP method (default GET)"),
-        headers: jsonMapParam("Request headers as an object or JSON string (default {})"),
-        queryParams: jsonMapParam("Query parameters as an object or JSON string (default {})"),
-        body: jsonMapParam("Request body as an object or JSON string (default {})"),
-        postProcessJq: z
-          .string()
-          .min(1)
-          .describe('jq filter producing the values to encode, e.g. "{name: .name, height: (.height | tonumber)}"'),
-        abiSignature: abiSignatureParam,
-      }),
-      outputSchema: preparedRequestOut,
-      annotations: readAnnotations,
-    },
-    async ({ network, url, httpMethod = "GET", headers, queryParams, body, postProcessJq, abiSignature }, signal) => {
-      const cfg = getNetworkConfig(network);
-      return prepareWithFee(
-        cfg.name,
-        "web2",
-        "Web2Json",
-        { url, httpMethod, headers, queryParams, body, postProcessJq, abiSignature },
         signal,
       );
     },
@@ -418,27 +361,6 @@ export function registerFdcTools(tools: ToolList) {
     async ({ network, roundId }) => {
       const cfg = getNetworkConfig(network);
       return { network: cfg.name, ...(await roundStatus(cfg.name, roundId)) };
-    },
-  );
-
-  defineTool(
-    tools,
-    "fdc_decode_web2json",
-    {
-      title: "FDC: decode Web2Json data",
-      description:
-        "Decode the abiEncodedData from a Web2Json proof (data.responseBody.abiEncodedData) using the same abiSignature as the request. Offline.",
-      inputSchema: z.object({
-        abiEncodedData: hexParam("data.responseBody.abiEncodedData from the proof"),
-        abiSignature: abiSignatureParam,
-      }),
-      outputSchema: z.object({ decoded: z.unknown().describe("Decoded struct") }),
-      annotations: pureAnnotations,
-    },
-    async ({ abiEncodedData, abiSignature }) => {
-      const param = JSON.parse(abiSignature) as AbiParameter;
-      const [decoded] = decodeAbiParameters([param], abiEncodedData as Hex);
-      return { decoded };
     },
   );
 }

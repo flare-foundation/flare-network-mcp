@@ -85,6 +85,8 @@ spec:
                   key: MCP_LOG_SECRET
             {{- end }}
             {{- end }}
+            - name: MCP_RATE_LIMIT_PER_MINUTE
+              value: {{ .Values.rateLimit.perMinute | quote }}
             {{- if .Values.otel.enabled }}
             - name: OTEL_SERVICE_NAME
               value: {{ .Release.Name | quote }}

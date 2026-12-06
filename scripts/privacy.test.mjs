@@ -1,5 +1,5 @@
 // Request logs and spans with MCP_LOG_ANONYMIZE (production): no caller IP, address or hash in clear, and never a
-// Web2Json header, query parameter or body. Run after `pnpm run build`.
+// URL query. Run after `pnpm run build`.
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { trace } from "@opentelemetry/api";
@@ -48,30 +48,16 @@ describe("argsForLog", () => {
     assert.notEqual(pseudonym("id", "0x" + "0".repeat(39) + "2"), logged.address);
   });
 
-  it("redacts Web2Json headers, query parameters, body and URL queries, also without anonymizing", () => {
+  it("redacts URL queries, also without anonymizing", () => {
     for (const anonymize of [true, false]) {
-      const args = {
-        url: "https://api.example.com/price?apikey=SECRET",
-        headers: { "x-api-key": "SECRET" },
-        queryParams: { token: "SECRET" },
-        body: "SECRET",
-        requestBody: { headers: '{"Authorization":"Bearer SECRET"}' },
-      };
-      const logged = argsForLog(args, anonymize);
+      const logged = argsForLog({ url: "https://api.example.com/price?apikey=SECRET" }, anonymize);
       assert.doesNotMatch(logged, /SECRET/, `anonymize=${anonymize}`);
-      assert.deepEqual(JSON.parse(logged), {
-        url: "https://api.example.com/price?[redacted]",
-        headers: "[redacted]",
-        queryParams: "[redacted]",
-        body: "[redacted]",
-        requestBody: { headers: "[redacted]" },
-      });
+      assert.deepEqual(JSON.parse(logged), { url: "https://api.example.com/price?[redacted]" });
     }
   });
 
-  it("shortens hex longer than 64 bytes, so a key inside an ABI-encoded request is not readable", () => {
-    const key = Buffer.from('{"Authorization":"Bearer SECRET"}').toString("hex");
-    const abiEncodedRequest = `0x57656232${"00".repeat(60)}${key}`;
+  it("shortens hex longer than 64 bytes", () => {
+    const abiEncodedRequest = `0x57656232${"00".repeat(60)}${"ab".repeat(33)}`;
     const bytes = (abiEncodedRequest.length - 2) / 2;
     for (const anonymize of [true, false]) {
       assert.deepEqual(JSON.parse(argsForLog({ abiEncodedRequest, transactionId: TX }, anonymize)), {
