@@ -19,7 +19,7 @@ Default network is `flare` (mainnet). Pass `network=coston2` for the dApp testne
 
 ## Tech stack
 
-- TypeScript, ESM, `"type": "module"`, Node.js 20 or newer (the Docker image and CI use Node 24)
+- TypeScript, ESM, `"type": "module"`, Node.js 22 or newer, which pnpm 12 needs (the Docker image and CI use Node 24)
 - `@modelcontextprotocol/server`, `@modelcontextprotocol/client`, and `@modelcontextprotocol/node` (SDK v2). HTTP uses `createMcpHandler` with `legacy: "stateless"`, and stdio uses `serveStdio`. Both serve 2026-07-28 and 2025-era clients.
 - `viem` for RPC, ABI encoding, and signing
 - `zod` for tool input schemas

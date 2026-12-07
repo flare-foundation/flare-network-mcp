@@ -144,7 +144,7 @@ For clients that cap how many tools they load, use one tool group per connection
 
 ### From source
 
-Node.js 20 or newer.
+Node.js 22 or newer.
 
 ```bash
 pnpm install
