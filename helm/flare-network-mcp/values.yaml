@@ -1,6 +1,6 @@
 image:
   repository: placeholder # set in values.<env>.yaml
-  tag: "v1.0.7"
+  tag: "v1.0.8"
 
 hostnames:
   - "" # set by infra. Empty disables MCP_ALLOWED_HOSTS checks, so no placeholder here
