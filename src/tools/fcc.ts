@@ -1,7 +1,7 @@
 import { BaseError, ContractFunctionRevertedError, formatEther, type Address } from "viem";
 import { z } from "zod";
 import { getPublicClient } from "../core/clients.js";
-import { DEFAULT_NETWORK, getNetworkConfig, type NetworkName } from "../core/config.js";
+import { getNetworkConfig } from "../core/config.js";
 import {
   describeTeeMachine,
   fetchProxy,
@@ -14,13 +14,6 @@ import {
 } from "../protocols/fcc.js";
 import { addressParam, amountOut, hexParam, networkOut, networkParam, readAnnotations, uintParam } from "./common.js";
 import { defineTool, type ToolList } from "./define.js";
-
-/** FCC is not on Flare mainnet yet: fall back to Coston2 when the server default is mainnet. */
-const FCC_DEFAULT_NETWORK: NetworkName = DEFAULT_NETWORK === "flare" ? "coston2" : DEFAULT_NETWORK;
-
-const fccNetworkParam = networkParam.describe(
-  `Flare network with FCC deployed: coston2, coston or songbird. Not on flare mainnet yet, so it defaults to ${FCC_DEFAULT_NETWORK}.`,
-);
 
 const extensionIdParam = uintParam("Extension id (public extensions start at 65536 = 0x10000)");
 
@@ -69,7 +62,7 @@ export function registerFccTools(tools: ToolList) {
       description:
         "Flare Confidential Compute (TEE extensions) overview from the FlareTeeManager diamond: address, number of public extensions, production mode, default instruction fee, " +
         "attestation/challenge validity, supported platforms and key types, global cosigners, and how many TEE machines are active.",
-      inputSchema: z.object({ network: fccNetworkParam }),
+      inputSchema: z.object({ network: networkParam }),
       outputSchema: z.object({
         network: networkOut,
         flareTeeManager: z.string(),
@@ -88,7 +81,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
       const [
@@ -137,7 +130,7 @@ export function registerFccTools(tools: ToolList) {
         "List registered public TEE extensions (newest first by default) with owner, InstructionSender contract, active machine count and supported code hash count. " +
         "Filter by owner to find your own extensions.",
       inputSchema: z.object({
-        network: fccNetworkParam,
+        network: networkParam,
         owner: addressParam("Only extensions owned by this address").optional(),
         fromId: uintParam("Start at this extension id (default: newest when descending, 65536 when ascending)").optional(),
         limit: z.number().int().min(1).max(100).optional().describe("Extensions to scan (default 20)"),
@@ -161,7 +154,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, owner, fromId, limit = 20, ascending = false }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
       const next = await client.readContract({ ...tm, functionName: "nextPublicExtensionId" });
@@ -204,7 +197,7 @@ export function registerFccTools(tools: ToolList) {
       description:
         "Details of one TEE extension: owner, operator, InstructionSender contract, state verifier, active TEE machines (id + proxy URL), whitelisted code hashes with version and platforms, " +
         "TEE governance signers/threshold, emergency pause state and owner allowlist flags.",
-      inputSchema: z.object({ network: fccNetworkParam, extensionId: extensionIdParam }),
+      inputSchema: z.object({ network: networkParam, extensionId: extensionIdParam }),
       outputSchema: z.object({
         network: networkOut,
         extensionId: z.string(),
@@ -228,7 +221,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, extensionId }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
       const next = await client.readContract({ ...tm, functionName: "nextPublicExtensionId" });
@@ -296,7 +289,7 @@ export function registerFccTools(tools: ToolList) {
       description:
         "Active (PRODUCTION) TEE machines with their proxy URLs, for one extension or across all extensions, including status, extension id and code hash.",
       inputSchema: z.object({
-        network: fccNetworkParam,
+        network: networkParam,
         extensionId: extensionIdParam.optional(),
         limit: z.number().int().min(1).max(100).optional().describe("Max machines when listing all extensions (default 50)"),
       }),
@@ -309,7 +302,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, extensionId, limit = 50 }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
       let teeIds: readonly Address[];
@@ -334,7 +327,7 @@ export function registerFccTools(tools: ToolList) {
         "One TEE machine by teeId (its identity address): status (NONE/INITIALIZED/PRODUCTION/SUSPENDED/PAUSED/BANNED), extension, owner, proxy URL, attested code hash and platform, " +
         "public key (for ECIES-encrypting payloads to the enclave), availability-check validity. Optionally also GETs /info on the machine's registered proxy (https, public address only).",
       inputSchema: z.object({
-        network: fccNetworkParam,
+        network: networkParam,
         teeId: addressParam("TEE machine id (identity address)"),
         fetchProxyInfo: z
           .boolean()
@@ -348,7 +341,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, teeId, fetchProxyInfo = false }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const machine = await describeTeeMachine(cfg.name, teeId);
       if (machine.status === "NONE") throw new Error(`No TEE machine registered at ${teeId} on ${cfg.name}.`);
       return {
@@ -368,7 +361,7 @@ export function registerFccTools(tools: ToolList) {
         'Fee to send one instruction (msg.value your InstructionSender forwards to sendInstructions) for an OPType/OPCommand pair, e.g. opType="GREETING", opCommand="SAY_HELLO". ' +
         "With extensionId, also quotes the fee for routing to that many of its active machines. Flags reserved F_ OPTypes and system command names.",
       inputSchema: z.object({
-        network: fccNetworkParam,
+        network: networkParam,
         opType: z.string().min(1).describe('OPType name as in bytes32("NAME"), or a 0x bytes32 value'),
         opCommand: z.string().min(1).describe('OPCommand name as in bytes32("NAME"), or a 0x bytes32 value'),
         extensionId: extensionIdParam.optional(),
@@ -388,7 +381,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, opType, opCommand, extensionId, machineCount = 1 }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       const client = getPublicClient(cfg.name);
       const tm = await teeManager(cfg.name);
       const type = toBytes32Name(opType);
@@ -419,7 +412,7 @@ export function registerFccTools(tools: ToolList) {
         "and polls each machine's on-chain proxy at /action/result/<instructionId>. Or give instructionId plus teeId to poll that machine's registered proxy. " +
         "Proxy fetches use only the https URL stored by FlareTeeManager and refuse private addresses. 404 means not processed yet (or never delivered).",
       inputSchema: z.object({
-        network: fccNetworkParam,
+        network: networkParam,
         txHash: hexParam("Transaction hash of the InstructionSender call").optional(),
         instructionId: hexParam("Instruction id (bytes32)").optional(),
         teeId: addressParam("TEE machine whose registered proxy to poll (with instructionId)").optional(),
@@ -456,7 +449,7 @@ export function registerFccTools(tools: ToolList) {
       annotations: readAnnotations,
     },
     async ({ network, txHash, instructionId, teeId, fetchResult = true }) => {
-      const cfg = getNetworkConfig(network ?? FCC_DEFAULT_NETWORK);
+      const cfg = getNetworkConfig(network);
       if (txHash) {
         const instructions = await instructionsFromTx(cfg.name, txHash);
         if (!instructions.length) throw new Error(`No TeeInstructionsSent event from FlareTeeManager in ${txHash} on ${cfg.name}.`);

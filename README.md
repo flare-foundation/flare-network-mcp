@@ -144,7 +144,7 @@ For clients that cap how many tools they load, use one tool group per connection
 
 ### From source
 
-Node.js 20 or newer.
+Node.js 22 or newer.
 
 ```bash
 pnpm install
@@ -367,7 +367,7 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 
 ### FCC (Flare Confidential Compute)
 
-Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
+Available on all four networks: Flare, Coston2, Songbird, and Coston.
 
 | Tool | Description |
 |---|---|

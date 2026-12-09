@@ -3,7 +3,8 @@ trustPolicy: no-downgrade
 # hardhat-deploy (via the periphery package) wants axios ^0.21.1 (CVE-2026-42043). Unused here.
 overrides:
   axios@<0.31.1: ^0.35.0
-# esbuild's install script only checks the binary
+# esbuild's install script only checks the binary; protobufjs's (via OpenTelemetry) only prints a version warning
 allowBuilds:
   esbuild: false
+  protobufjs: false
 packages: []
