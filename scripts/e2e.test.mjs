@@ -250,7 +250,7 @@ async function docsSection() {
 
 async function fccInstruction(t) {
   const [log] = await recentLogs({ network: "coston2", address: "FlareTeeManager", topics: [TEE_INSTRUCTIONS_TOPIC], decode: false });
-  const args = (txHash) => ({ txHash, fetchResult: false });
+  const args = (txHash) => ({ network: "coston2", txHash, fetchResult: false });
   await liveOrFixture(
     t,
     "fcc_get_instruction",
@@ -436,11 +436,12 @@ const steps = [
   },
   { tool: "docs_fetch", run: docsSection },
   { tool: "fcc_get_info" },
-  { tool: "fcc_list_extensions", args: { limit: 5 }, save: { extensionId: "extensions.0.extensionId" } },
-  { tool: "fcc_get_extension", args: (c) => ({ extensionId: c.extensionId }) },
-  { tool: "fcc_list_tee_machines", args: { limit: 1 }, save: { teeId: "machines.0.teeId" } },
-  { tool: "fcc_get_tee_machine", args: (c) => ({ teeId: c.teeId }) },
-  { tool: "fcc_get_operation_fee", args: { opType: "GREETING", opCommand: "SAY_HELLO" } },
+  // Mainnet has FCC but no extensions or machines yet: the rest reads Coston2.
+  { tool: "fcc_list_extensions", args: { network: "coston2", limit: 5 }, save: { extensionId: "extensions.0.extensionId" } },
+  { tool: "fcc_get_extension", args: (c) => ({ network: "coston2", extensionId: c.extensionId }) },
+  { tool: "fcc_list_tee_machines", args: { network: "coston2", limit: 1 }, save: { teeId: "machines.0.teeId" } },
+  { tool: "fcc_get_tee_machine", args: (c) => ({ network: "coston2", teeId: c.teeId }) },
+  { tool: "fcc_get_operation_fee", args: { network: "coston2", opType: "GREETING", opCommand: "SAY_HELLO" } },
   { tool: "fcc_get_instruction", run: fccInstruction },
   { tool: "fassets_build_execute_minting", args: { proof: proofFor("XRPPayment"), from: ACCOUNT }, expect: prepared },
   { tool: "fassets_build_mark_unblocked_minting_allowed", args: { transactionId: ZERO_TX, from: ACCOUNT }, expect: prepared },
@@ -494,7 +495,6 @@ const rejections = [
   ],
   ["governance_get_proposal", { id: "nope" }, /Invalid proposal id/],
   ["sa_encode_instruction", { instruction: "fxrp_transfer", amount: "1" }, /fxrp_transfer needs recipient/],
-  ["fcc_get_info", { network: "flare" }, /FCC is not deployed on flare/],
 ];
 
 /** Listed names a catalog call must include. */

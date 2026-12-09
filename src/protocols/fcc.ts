@@ -38,7 +38,7 @@ const RESERVED_OP_COMMANDS = [
 
 export async function teeManager(network: NetworkName) {
   const address = await getContractAddress(network, "FlareTeeManager").catch(() => {
-    throw new Error(`FCC is not deployed on ${network} (no FlareTeeManager in the registry). Use coston2, coston or songbird.`);
+    throw new Error(`FCC is not deployed on ${network} (no FlareTeeManager in the registry).`);
   });
   return { address, abi: iFlareTeeManagerAbi } as const;
 }
@@ -215,12 +215,6 @@ function proxyGet(target: URL, dest: { address: string; family: 4 | 6 }): Promis
   });
 }
 
-/**
- * GET a path on a TEE proxy registered by FlareTeeManager.
- * The URL has to be https, and every resolved address has to be public. The connection uses that
- * address (no second lookup) and does not follow redirects, so a registered proxy cannot point this
- * process at a private, link-local, or metadata address.
- */
 export async function fetchProxy(url: string, path: string) {
   const target = proxyTarget(url, path);
   const host = proxyHost(target.hostname);
@@ -236,16 +230,17 @@ export async function fetchProxy(url: string, path: string) {
     }
   }
   if (!response) throw last instanceof Error ? last : new Error("TEE proxy request failed.");
-  let body: unknown = response.text.length > 5000 ? response.text.slice(0, 5000) : response.text;
-  try {
-    body = JSON.parse(response.text);
-  } catch {
-    // leave as text
-  }
-  return { url: target.href, httpStatus: response.status, body };
+  return { url: target.href, httpStatus: response.status, body: jsonOrText(response.text) };
 }
 
-/** Decodes TeeInstructionsSent events from a transaction that called an InstructionSender contract. */
+function jsonOrText(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text.slice(0, 5000);
+  }
+}
+
 export async function instructionsFromTx(network: NetworkName, hash: Hex) {
   const client = getPublicClient(network);
   const tm = await teeManager(network);

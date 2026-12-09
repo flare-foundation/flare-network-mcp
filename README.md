@@ -367,7 +367,7 @@ Each tool returns an unsigned transaction and a simulation. See [Transaction bui
 
 ### FCC (Flare Confidential Compute)
 
-Available where `FlareTeeManager` is registered: Coston2, Coston, and Songbird.
+Available on all four networks: Flare, Coston2, Songbird, and Coston.
 
 | Tool | Description |
 |---|---|

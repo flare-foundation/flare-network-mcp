@@ -91,8 +91,8 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `governance_get_proposal` | Returns that proposal |
 | `docs_search` | A search for `proof-based flow` returns the Smart Accounts overview section `proof-based-flow-payment-reference`, with that anchor in the URL, a heading, a word count, and an excerpt |
 | `docs_fetch` | Fetches that section by anchor and again from the `#anchor` URL. The page URL without a hash returns the whole page, which is longer and has no `section` |
-| `fcc_get_info` | Returns without error on Coston2, the FCC default |
-| `fcc_list_extensions` | Returns an extension id |
+| `fcc_get_info` | Returns without error on Flare mainnet |
+| `fcc_list_extensions` | On Coston2 (mainnet has no extensions yet), returns an extension id |
 | `fcc_get_extension` | Returns that extension |
 | `fcc_list_tee_machines` | Returns a TEE id |
 | `fcc_get_tee_machine` | Returns that machine |
@@ -137,7 +137,6 @@ Each of these must return a tool error:
 | `docs_fetch` overview with section `not-a-real-section` | `No section "not-a-real-section"` |
 | `governance_get_proposal` id `nope` | `Invalid proposal id` |
 | `sa_encode_instruction` `fxrp_transfer` of `1` with no recipient | `fxrp_transfer needs recipient` |
-| `fcc_get_info` with `network: "flare"` | `FCC is not deployed on flare` |
 
 Over HTTP, `fdc_get_proof` for the active round (not on the DA Layer yet) and for a far-future round answers `pending` with a `nextStep` in under 5 s. Against a fake DA Layer (`FLARE_DA_LAYER_URL`), a round that arrives during the wait comes back `ready`, and a client that disconnects during the wait leaves no further DA Layer calls.
 
