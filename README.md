@@ -387,9 +387,9 @@ Available where `MasterAccountController` is registered: Flare mainnet and Costo
 
 | Tool | Description |
 |---|---|
-| `sa_get_info` | Operator XRPL wallets, Core Vault address, executor, per-instruction fees, Firelight and Upshift vaults, agent vaults |
+| `sa_get_info` | Core Vault address, executor, Firelight and Upshift vaults. Operator wallets, instruction fees, and agent vaults when the controller still exposes them |
 | `sa_get_account` | Personal account for an XRPL address (or check a Flare address): deployed, nonce, pinned executor, balances |
-| `sa_encode_instruction` | 32-byte payment-reference instruction (FXRP transfer or redeem, Firelight and Upshift deposit, redeem, or claim) and the XRPL payment to send |
+| `sa_encode_instruction` | 32-byte payment-reference instruction (FXRP transfer or redeem, Firelight and Upshift deposit, redeem, or claim). The XRPL payment is included when an operator wallet is still registered |
 | `sa_decode_instruction` | Decode a payment reference or a direct-minting memo (`0xFE`, `0xFF`, `0xE0`, `0xE1`, …), offline |
 | `sa_build_custom_instruction` | Arbitrary Flare calls from the personal account: PackedUserOperation, `0xFE` or `0xFF` memo, exact Core Vault payment |
 | `sa_build_recovery_instruction` | `0xE0` skip-memo and `0xE1` fast-forward-nonce recovery memos with on-chain checks |
