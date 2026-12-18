@@ -72,7 +72,7 @@ src/
   tools/              # MCP tool registration (thin)
     common.ts         # shared zod params, output schemas and annotations
     define.ts         # defineTool(): registration, structured output, metrics
-public/               # static public page (index.html) and favicon.svg, served over HTTP
+public/               # launch page (index.html), favicon.svg, and media/, served over HTTP
 skills/               # Skills over MCP (SKILL.md). Loaded once and attached to every server. Not compiled.
 ```
 
@@ -143,7 +143,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 ## HTTP and deployment
 
-- A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
+- A `GET` that accepts `text/html` on `/` or `/mcp` is the launch page. `GET /media/` serves only the launch videos and posters, including the `-light` cuts, streamed with range requests. Every other GET on `/` or `/mcp` stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
 - MCP POSTs are rate limited per caller IP (`MCP_RATE_LIMIT_PER_MINUTE`, in `src/server/http.ts`) before the body is read. Refuse likely abuse through `recordBlocked` (`src/core/metrics.ts`): it counts `mcp.blocked` by `reason` and puts `blocked` on the request's log line, which is what alerting watches. Add a reason there for a new refusal.
 - The GKE gateway ends a request after 30 s (`timeoutSec` in `backendpolicy.yaml`). A tool that waits must stop at `MAX_WAIT_SECONDS` (20 s over HTTP) and return `pending` with a `nextStep`, stop when the `signal` from `defineTool` aborts, and give each upstream `fetch` a timeout.

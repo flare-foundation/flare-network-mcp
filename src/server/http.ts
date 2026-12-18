@@ -1,9 +1,11 @@
+import { createReadStream, statSync } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { join } from "node:path";
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { trace } from "@opentelemetry/api";
 import { DEFAULT_NETWORK } from "../core/config.js";
-import { readPublicFiles } from "./home.js";
+import { publicDir, readPublicFiles } from "./home.js";
 import { describeRequest, measureRequest, recordBlocked, recordSession, type RequestInfo } from "../core/metrics.js";
 import { argsForLog, ipForLog } from "../core/privacy.js";
 import { createServer } from "./server.js";
@@ -35,6 +37,81 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 const rpcError = (res: ServerResponse, status: number, message: string, headers?: Record<string, string>) =>
   json(res, status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
+
+/** Launch-page files only. Anything else under /media stays 404, and the bodies are streamed so a video is not buffered. */
+const MEDIA_FILES: ReadonlyArray<readonly [string, string]> = [
+  ["flare-mcp-use-cases-16x9.mp4", "video/mp4"],
+  ["flare-mcp-use-cases-1x1.mp4", "video/mp4"],
+  ["flare-mcp-use-cases-16x9-light.mp4", "video/mp4"],
+  ["flare-mcp-use-cases-1x1-light.mp4", "video/mp4"],
+  ["poster-16x9.jpg", "image/jpeg"],
+  ["poster-1x1.jpg", "image/jpeg"],
+  ["poster-16x9-light.jpg", "image/jpeg"],
+  ["poster-1x1-light.jpg", "image/jpeg"],
+];
+
+type MediaFile = { file: string; type: string; size: number };
+
+function loadMedia(): Map<string, MediaFile> {
+  return new Map(
+    MEDIA_FILES.map(([name, type]) => {
+      const file = join(publicDir, "media", name);
+      return [`/media/${name}`, { file, type, size: statSync(file).size }];
+    }),
+  );
+}
+
+/** `bytes=0-`, `bytes=0-1`, and `bytes=-500`. A multi-range or inverted range is refused. */
+function byteRange(header: string, size: number): { start: number; end: number } | "invalid" {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!match || (match[1] === "" && match[2] === "")) return "invalid";
+  const suffix = match[1] === "";
+  const start = suffix ? Math.max(size - Number(match[2]), 0) : Number(match[1]);
+  const end = suffix || match[2] === "" ? size - 1 : Number(match[2]);
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || start >= size || end < start) return "invalid";
+  return { start, end: Math.min(end, size - 1) };
+}
+
+function serveMedia(req: IncomingMessage, res: ServerResponse, media: MediaFile) {
+  if (req.method !== "GET" && req.method !== "HEAD") {
+    json(res, 405, { error: "Method not allowed" }, { Allow: "GET, HEAD" });
+    return;
+  }
+  const headers: Record<string, string | number> = {
+    "Content-Type": media.type,
+    "Accept-Ranges": "bytes",
+    "Cache-Control": "public, max-age=86400",
+    "X-Content-Type-Options": "nosniff",
+  };
+  const requested = [req.headers.range].flat()[0];
+  let start = 0;
+  let end = media.size - 1;
+  if (requested) {
+    const range = byteRange(requested, media.size);
+    if (range === "invalid") {
+      res.writeHead(416, { "Content-Range": `bytes */${media.size}` }).end();
+      return;
+    }
+    start = range.start;
+    end = range.end;
+    headers["Content-Range"] = `bytes ${start}-${end}/${media.size}`;
+  }
+  headers["Content-Length"] = end - start + 1;
+  res.writeHead(requested ? 206 : 200, headers);
+  if (req.method === "HEAD") {
+    res.end();
+    return;
+  }
+  const stream = createReadStream(media.file, { start, end });
+  const stop = () => stream.destroy();
+  stream.on("error", () => {
+    res.off("close", stop);
+    if (!res.headersSent) res.writeHead(500).end();
+    else res.destroy();
+  });
+  res.on("close", stop);
+  stream.pipe(res);
+}
 
 /** Browsers ask for text/html. MCP clients ask for JSON or an event stream, and keep the 405. */
 function prefersHtml(req: IncomingMessage): boolean {
@@ -143,6 +220,7 @@ export async function startHttpServer() {
     return rateLimit > 0 && count > rateLimit ? Math.ceil((60_000 - (now % 60_000)) / 1000) : 0;
   };
   const { homePage, favicon } = readPublicFiles();
+  const media = loadMedia();
   const onerror = (error: Error) => console.error("MCP request failed:", error);
   const mcp = createMcpHandler(createServer, { legacy: "stateless", onerror });
   const handleMcp = toNodeHandler(mcp, { onerror });
@@ -164,8 +242,13 @@ export async function startHttpServer() {
       res.writeHead(200, { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" }).end(favicon);
       return;
     }
+    const file = media.get(url.pathname);
+    if (file) {
+      serveMedia(req, res, file);
+      return;
+    }
     // POST "/" too, so a client configured with just the host (https://mcp.flare.network) works.
-    // The page is only for browsers (Accept: text/html). Other GETs stay 405, which MCP clients already handle.
+    // The page is only for browsers (Accept: text/html). Other GETs on / and /mcp stay 405.
     if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
       return;
