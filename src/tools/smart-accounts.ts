@@ -273,9 +273,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         instructionFees,
         ...(proofValidity === null ? {} : { paymentProofValiditySeconds: proofValidity }),
         vaults,
-        agentVaults: agentVaults
-          ? agentVaults[0].map((id, i) => ({ agentVaultId: Number(id), address: agentVaults[1][i] }))
-          : [],
+        agentVaults: agentVaults ? agentVaults[0].map((id, i) => ({ agentVaultId: Number(id), address: agentVaults[1][i] })) : [],
         flows: {
           paymentReference:
             "Do not pay an operator wallet. Every XRPL payment goes to the Core Vault: fassets_prepare_minting_payment to mint, or sa_build_custom_instruction to run a call.",
