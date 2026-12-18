@@ -74,7 +74,7 @@ The fixtures hold no contract addresses. AssetManagerFXRP and the FXRP token com
 | `rng_get_random_number` | Returns without error |
 | `sa_get_info` | Returns without error |
 | `sa_get_account` | Returns the registry address account. Zero balances are a success |
-| `sa_encode_instruction` | `fxrp_transfer` of `1` encodes that instruction, value `1000000`, and the same recipient. The XRPL payment is omitted when the controller no longer exposes an operator wallet |
+| `sa_encode_instruction` | `fxrp_transfer` of `1` encodes that instruction, value `1000000`, and the same recipient. It does not return an XRPL payment |
 | `sa_decode_instruction` | Decoding that reference returns the same instruction, value, and recipient |
 | `sa_build_custom_instruction` | Builds a `symbol()` call on `WNat` for an XRPL address. Nothing is submitted |
 | `sa_build_recovery_instruction` | `fast_forward_nonce` returns without error |

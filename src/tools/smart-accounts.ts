@@ -205,8 +205,8 @@ export function registerSmartAccountTools(tools: ToolList) {
     {
       title: "Smart Accounts: overview",
       description:
-        "Flare Smart Accounts (XRPL users acting on Flare without FLR) configuration from the MasterAccountController: Core Vault address for direct-minting memo instructions, " +
-        "executor and fee, registered Firelight/Upshift vaults, and pause state. Operator XRPL wallets and instruction fees are included only when the controller still exposes them.",
+        "Flare Smart Accounts (XRPL users acting on Flare without FLR) configuration from the MasterAccountController. Every XRPL payment goes to the Core Vault address. " +
+        "Also returns the executor and fee, registered Firelight/Upshift vaults, and pause state. Operator wallets, when still listed, are not payment destinations.",
       inputSchema: z.object({ network: saNetworkParam }),
       outputSchema: z.object({
         network: networkOut,
@@ -214,7 +214,7 @@ export function registerSmartAccountTools(tools: ToolList) {
         paused: z.boolean(),
         operatorXrplWallets: z
           .array(z.string())
-          .describe("Pay payment-reference instructions to one of these. Empty when the controller no longer exposes them"),
+          .describe("Retired operator addresses. Do not pay them. Every XRPL payment goes to the Core Vault"),
         coreVaultXrplAddress: z.string().describe("Pay direct-minting memo instructions here"),
         executor: z.object({ address: z.string(), fee: z.string() }),
         defaultInstructionFeeXrp: z.string().optional().describe("Absent when the controller no longer exposes instruction fees"),
@@ -278,9 +278,7 @@ export function registerSmartAccountTools(tools: ToolList) {
           : [],
         flows: {
           paymentReference:
-            operatorWallets === null
-              ? "The controller no longer exposes operator XRPL wallets. The proof-based flow is retired. Pay the Core Vault with sa_build_custom_instruction."
-              : "Send a 32-byte instruction (sa_encode_instruction) as the memo of an XRPL Payment to an operator wallet, paying the instruction fee.",
+            "Do not pay an operator wallet. Every XRPL payment goes to the Core Vault: fassets_prepare_minting_payment to mint, or sa_build_custom_instruction to run a call.",
           directMinting:
             "Send an XRPL Payment to the Core Vault whose memo is a 0xFE/0xFF custom instruction (sa_build_custom_instruction); FXRP is minted to the smart account and the calls run atomically.",
         },
@@ -375,9 +373,10 @@ export function registerSmartAccountTools(tools: ToolList) {
     {
       title: "Smart Accounts: encode instruction",
       description:
-        "Encode a 32-byte payment-reference instruction for the proof-based flow. When the controller still exposes operator wallets, also return the XRPL Payment (amount = instruction fee, memo = instruction). " +
+        "Encode a 32-byte payment-reference instruction for inspection. Does not return an XRPL payment: operator wallets are retired, and every Smart Accounts payment goes to the Core Vault. " +
+        "To run the action, build the call with sa_build_custom_instruction. To mint FXRP, use fassets_prepare_minting_payment. " +
         "Instructions: fxrp_transfer (amount FXRP → recipient), fxrp_redeem (lots → XRP to the XRPL owner), firelight_deposit / upshift_deposit (amount FXRP), firelight_redeem / upshift_request_redeem (shares), " +
-        "firelight_claim_withdraw (period), upshift_claim (date YYYYMMDD). Legacy collateral-reservation mints are not offered: mint with sa_build_custom_instruction or fassets_prepare_minting_payment. Does not send anything.",
+        "firelight_claim_withdraw (period), upshift_claim (date YYYYMMDD). Does not send anything.",
       inputSchema: z.object({
         network: saNetworkParam,
         instruction: z.enum(Object.keys(INSTRUCTIONS) as [InstructionName, ...InstructionName[]]),
@@ -396,18 +395,14 @@ export function registerSmartAccountTools(tools: ToolList) {
       outputSchema: z.object({
         network: networkOut,
         instruction: z.string(),
-        paymentReference: z.string().describe("32-byte instruction for the XRPL payment memo"),
+        paymentReference: z.string().describe("32-byte instruction. Not an XRPL memo to send; pay the Core Vault instead"),
         decoded: decodedInstructionOut,
-        instructionFeeXrp: z.string().optional().describe("Absent when the controller no longer exposes instruction fees"),
-        xrplPayment: xrplPaymentOut.optional().describe("Absent when the controller no longer exposes an operator wallet"),
         note: z.string(),
       }),
       annotations: txAnnotations,
     },
     async ({ network, instruction, walletId = 0, amount: amountStr, lots, period, date, recipient, vaultId }) => {
       const cfg = getNetworkConfig(network);
-      const client = getPublicClient(cfg.name);
-      const mac = await masterAccountController(cfg.name);
       let value: bigint;
       switch (instruction) {
         case "fxrp_redeem":
@@ -435,28 +430,12 @@ export function registerSmartAccountTools(tools: ToolList) {
           value = parseUnits(amountStr, FXRP_DECIMALS);
       }
       const encoded = encodeInstruction(instruction, { walletId, value, recipient, vaultId });
-      const [operators, fee] = await Promise.all([
-        readIfPresent(client.readContract({ ...mac, functionName: "getXrplProviderWallets" })),
-        readIfPresent(client.readContract({ ...mac, functionName: "getInstructionFee", args: [BigInt(INSTRUCTIONS[instruction].id)] })),
-      ]);
-      const decoded = decodeInstruction(encoded);
-      if (!operators?.length || fee === null) {
-        return {
-          network: cfg.name,
-          instruction,
-          paymentReference: encoded,
-          decoded,
-          note: "The MasterAccountController no longer exposes operator XRPL wallets, so there is no payment to sign. The proof-based flow is retired. Use sa_build_custom_instruction and pay the Core Vault.",
-        };
-      }
       return {
         network: cfg.name,
         instruction,
         paymentReference: encoded,
-        decoded,
-        instructionFeeXrp: formatUnits(fee, FXRP_DECIMALS),
-        xrplPayment: xrplPayment(operators[0], formatUnits(fee, FXRP_DECIMALS), encoded),
-        note: "Sign and send the XRPL Payment from the smart account's XRPL owner wallet. The operator proves it with FDC and calls executeInstruction on Flare.",
+        decoded: decodeInstruction(encoded),
+        note: "Do not pay an operator wallet. Every Smart Accounts XRPL payment goes to the Core Vault: sa_build_custom_instruction for this action, or fassets_prepare_minting_payment to mint FXRP. Never set a destination tag.",
       };
     },
   );
