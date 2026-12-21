@@ -11,6 +11,10 @@ variables:
     pnpm format:check
   LINT_PNPM_TAGS: flarenetwork-md
   DOCKER_BUILD_TAGS: flarenetwork-md
+  # release-image runs in the Alpine buildkit-gcloud image, which has git and not git-lfs.
+  DOCKER_BEFORE_SCRIPT: |
+    apk add --no-cache git-lfs
+    git lfs pull
 
 include:
   - component: gitlab.com/flarenetwork/ci-components-private/component@2
@@ -33,6 +37,10 @@ e2e:
   variables:
     NETWORK: flare
   before_script:
+    # node:24 has no git-lfs, so the runner leaves LFS pointers. Pull the launch-page videos.
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends git-lfs
+    - git lfs pull
     - corepack enable
     - corepack install
     - pnpm config set store-dir .pnpm-store
