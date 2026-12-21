@@ -178,7 +178,7 @@ pnpm run build
 HOST=0.0.0.0 PORT=3000 pnpm run start:http
 ```
 
-The same build serves MCP over stateless Streamable HTTP at `POST /mcp`. `POST /` is the same endpoint, so a bare host URL such as `https://mcp.flare.network` works. `GET /health` returns 200 when the process is up. A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns a short setup page, the same steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`. Mainnet (`flare`) is the default network.
+The same build serves MCP over stateless Streamable HTTP at `POST /mcp`. `POST /` is the same endpoint, so a bare host URL such as `https://mcp.flare.network` works. `GET /health` returns 200 when the process is up. A browser `GET` (`Accept: text/html`) of `/` or `/mcp` returns the launch page, with the same setup steps as the [Flare MCP Server guide](https://dev.flare.network/network/guides/flare-mcp-server). Any other GET or DELETE, including a client that calls `https://mcp.flare.network` without asking for HTML, stays `405`. Mainnet (`flare`) is the default network.
 
 It speaks MCP 2026-07-28 and the 2025-era versions (2025-11-25 and older), and clients pick one automatically. A 2025-era request over HTTP gets a one-event `text/event-stream` reply instead of plain JSON.
 
@@ -237,7 +237,7 @@ All configuration is environment variables. Copy [`.env.example`](.env.example) 
 | `FTSO_PROVIDER_LIST_URL` | Override for the community FTSO provider name list |
 | `SIGNATURE_LOOKUP` | Set `false` to skip openchain.xyz selector lookups |
 | `LOGS_CHUNK_BLOCKS`, `LOGS_MAX_BLOCKS` | `eth_getLogs` chunk size (default 30) and maximum span (default 3000) |
-| `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. A browser `GET` (`Accept: text/html`) on `/` or `/mcp` is the public page |
+| `HOST`, `PORT`, `MCP_PATH` | HTTP server bind and path (default `/mcp`). `POST /` is the same MCP endpoint, so a bare host URL such as `https://mcp.flare.network` works. A browser `GET` (`Accept: text/html`) on `/` or `/mcp` is the launch page |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` (with `node --import ./dist/telemetry.js`) | OpenTelemetry: traces and metrics over OTLP (tool calls with their arguments and error messages, latency, clients, HTTP and upstream requests); off when unset. The other `OTEL_*` variables apply as usual. Needs Node.js >= 22.22.3 or >= 24.11.1 |
 | `MCP_ALLOWED_HOSTS`, `MCP_ALLOWED_ORIGINS` | Optional DNS-rebinding protection |
 | `MCP_LOG_ANONYMIZE`, `MCP_LOG_SECRET` | Replace caller IPs, addresses and transaction hashes in request logs and traces with pseudonyms keyed by `MCP_LOG_SECRET` that change daily. On in production. URL queries are never logged, and hex longer than 64 bytes (ABI-encoded requests) is shortened |

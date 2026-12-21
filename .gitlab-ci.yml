@@ -11,6 +11,7 @@ variables:
     pnpm format:check
   LINT_PNPM_TAGS: flarenetwork-md
   DOCKER_BUILD_TAGS: flarenetwork-md
+  GIT_LFS_SKIP_SMUDGE: "0"
 
 include:
   - component: gitlab.com/flarenetwork/ci-components-private/component@2

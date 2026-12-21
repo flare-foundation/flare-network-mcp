@@ -42,7 +42,7 @@ pnpm run lint:check    # oxlint
 pnpm run format:check  # prettier --check (pnpm run format writes)
 ```
 
-`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs), [`scripts/privacy.test.mjs`](scripts/privacy.test.mjs), [`scripts/hardening.test.mjs`](scripts/hardening.test.mjs)) covers `defineTool`, metrics, `fetchJson`, log privacy, the rate limit and refused URLs; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner.
+`pnpm run test:unit` ([`scripts/metrics.test.mjs`](scripts/metrics.test.mjs), [`scripts/upstream.test.mjs`](scripts/upstream.test.mjs), [`scripts/privacy.test.mjs`](scripts/privacy.test.mjs), [`scripts/hardening.test.mjs`](scripts/hardening.test.mjs)) covers `defineTool`, metrics, `fetchJson`, log privacy, the rate limit and refused URLs; build first. The CI lint job runs `typecheck`, `lint:check` and `format:check` (`LINT_PNPM_COMMANDS` in `.gitlab-ci.yml`); run `pnpm run format` before pushing. `pnpm run typecheck` is the check to run after TypeScript changes. Merge requests also run `pnpm run test:e2e` ([`.gitlab-ci.yml`](.gitlab-ci.yml)): [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) connects an MCP SDK client to the build and calls every read-only tool on Node's test runner. The test needs the real launch-page videos, which the top-level `GIT_LFS_SKIP_SMUDGE: "0"` in `.gitlab-ci.yml` checks out.
 
 Clients that launch `dist/index.js` need `pnpm run build` before they see new tools. `.mcp.json` runs `src/index.ts` through tsx and does not.
 
@@ -72,7 +72,7 @@ src/
   tools/              # MCP tool registration (thin)
     common.ts         # shared zod params, output schemas and annotations
     define.ts         # defineTool(): registration, structured output, metrics
-public/               # static public page (index.html) and favicon.svg, served over HTTP
+public/               # launch page (index.html), favicon.svg, and media/ (videos in Git LFS), served over HTTP
 skills/               # Skills over MCP (SKILL.md). Loaded once and attached to every server. Not compiled.
 ```
 
@@ -143,7 +143,7 @@ The description is a short summary in the imperative mood (`add feature`, not `a
 
 ## HTTP and deployment
 
-- A `GET` that accepts `text/html` on `/` or `/mcp` is the public page. Every other GET stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
+- A `GET` that accepts `text/html` on `/` or `/mcp` is the launch page. `GET /media/` serves only the launch videos and posters, including the `-light` cuts, streamed with range requests. The videos live in Git LFS (`public/media/*.mp4` in `.gitattributes`). A checkout without Git LFS leaves pointer files: the Docker build refuses them, and the e2e test fails on them. CI checks out the real files because `.gitlab-ci.yml` sets `GIT_LFS_SKIP_SMUDGE: "0"` at the top level. A job-level value does not reach the release image job, which runs in the component's child pipeline. Every other GET on `/` or `/mcp` stays `405`, so an MCP client on the bare host does not receive HTML. `GET /health` must stay a 200 for the process health check. MCP stays on `POST /mcp` and `POST /`.
 - The server is read-only on every transport. `MCP_ALLOW_REMOTE_EXECUTE` must keep throwing in HTTP mode.
 - MCP POSTs are rate limited per caller IP (`MCP_RATE_LIMIT_PER_MINUTE`, in `src/server/http.ts`) before the body is read. Refuse likely abuse through `recordBlocked` (`src/core/metrics.ts`): it counts `mcp.blocked` by `reason` and puts `blocked` on the request's log line, which is what alerting watches. Add a reason there for a new refusal.
 - The GKE gateway ends a request after 30 s (`timeoutSec` in `backendpolicy.yaml`). A tool that waits must stop at `MAX_WAIT_SECONDS` (20 s over HTTP) and return `pending` with a `nextStep`, stop when the `signal` from `defineTool` aborts, and give each upstream `fetch` a timeout.
