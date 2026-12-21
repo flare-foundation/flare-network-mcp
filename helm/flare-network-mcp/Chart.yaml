@@ -2,4 +2,4 @@ apiVersion: v2
 name: flare-network-mcp
 description: Flare Network MCP server
 type: application
-version: "1.0.8"
+version: "1.0.9-rc.1"
