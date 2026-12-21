@@ -739,10 +739,12 @@ describe("http", () => {
       assert.match(media.headers.get("content-type") ?? "", /video\/mp4/);
       assert.equal(media.headers.get("accept-ranges"), "bytes");
       await media.body?.cancel();
-      const ranged = await fetch(`http://127.0.0.1:${port}/media/flare-mcp-use-cases-16x9.mp4`, { headers: { Range: "bytes=0-1" } });
+      const ranged = await fetch(`http://127.0.0.1:${port}/media/flare-mcp-use-cases-16x9.mp4`, { headers: { Range: "bytes=0-11" } });
       assert.equal(ranged.status, 206, "a Range request for the launch video did not return 206");
-      assert.match(ranged.headers.get("content-range") ?? "", /^bytes 0-1\//);
-      assert.equal(Buffer.from(await ranged.arrayBuffer()).length, 2);
+      assert.match(ranged.headers.get("content-range") ?? "", /^bytes 0-11\//);
+      const header = Buffer.from(await ranged.arrayBuffer());
+      assert.equal(header.length, 12);
+      assert.equal(header.subarray(4, 8).toString(), "ftyp", "launch video is not an MP4; a Git LFS pointer was checked out instead");
       const mcpGet = await fetch(`http://127.0.0.1:${port}/mcp`);
       assert.equal(mcpGet.status, 405, "GET /mcp without Accept: text/html should stay 405");
       const browserMcp = await fetch(`http://127.0.0.1:${port}/mcp`, { headers: { Accept: "text/html" } });

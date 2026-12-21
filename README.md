@@ -144,9 +144,11 @@ For clients that cap how many tools they load, use one tool group per connection
 
 ### From source
 
-Node.js 22 or newer.
+Node.js 22 or newer. The launch-page videos in `public/media/` are stored with [Git LFS](https://docs.gitlab.com/topics/git/lfs/). Install Git LFS and pull those files after cloning so `GET /media/` serves the video.
 
 ```bash
+git lfs install
+git lfs pull
 pnpm install
 pnpm run build
 ```
@@ -193,6 +195,7 @@ Security defaults:
 ### Docker
 
 ```bash
+git lfs pull
 docker build -t flare-mcp .
 docker run -d -p 3000:3000 flare-mcp
 ```

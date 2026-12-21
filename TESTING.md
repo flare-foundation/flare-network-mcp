@@ -142,7 +142,7 @@ Over HTTP, `fdc_get_proof` for the active round (not on the DA Layer yet) and fo
 
 Against a fake upstream over stdio, an HTML reply from the DA Layer (`ftso_get_anchor_feeds`) or the verifier (`fdc_prepare_request`) is a tool error that names the service and says the body is not JSON, and a DA Layer that never answers is a tool error within 15 s (`did not answer within 10 s`).
 
-HTTP, after the stdio pass: `GET /` and `GET /mcp` without `Accept: text/html` are 405, `GET /` with `Accept: text/html` is 200 HTML and includes `https://mcp.flare.network`, `GET /media/flare-mcp-use-cases-16x9.mp4` and the `-light` cut are 200 `video/mp4`, `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
+HTTP, after the stdio pass: `GET /` and `GET /mcp` without `Accept: text/html` are 405, `GET /` with `Accept: text/html` is 200 HTML and includes `https://mcp.flare.network`, `GET /media/flare-mcp-use-cases-16x9.mp4` and the `-light` cut are 200 `video/mp4`, a Range request for the first 12 bytes of the 16x9 video starts with an MP4 `ftyp` box, `GET /health` is 200 with `status: "ok"` and `readOnly: true`, then `tools/list` over Streamable HTTP. Every tool has `readOnlyHint: true` and no `execute` property. The read-only calls are not repeated. `MCP_ALLOW_REMOTE_EXECUTE` is not set.
 
 ## Protocol negotiation
 
