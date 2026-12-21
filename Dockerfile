@@ -9,7 +9,7 @@ RUN pnpm install --frozen-lockfile
 COPY tsconfig.json ./
 COPY src ./src
 COPY public ./public
-RUN node -e 'const fs=require("fs");const dir="public/media";for (const name of fs.readdirSync(dir)){const head=fs.readFileSync(dir+"/"+name).subarray(0,42).toString();if(head.startsWith("version https://git-lfs.github.com/spec/v1")){console.error(name+" is a Git LFS pointer. Run git lfs pull before docker build.");process.exit(1);}}'
+RUN ! grep -rlI "^version https://git-lfs" public/media
 RUN pnpm run build && pnpm prune --prod
 
 FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:6abfcb367ebc291572c774c1592a986be2ab26a2486f73093401327495a5962a
