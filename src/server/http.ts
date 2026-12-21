@@ -1,11 +1,10 @@
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream } from "node:fs";
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { join } from "node:path";
 import { hostHeaderValidation, originValidation, toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { trace } from "@opentelemetry/api";
 import { DEFAULT_NETWORK } from "../core/config.js";
-import { publicDir, readPublicFiles } from "./home.js";
+import { readPublicFiles, type MediaFile } from "./home.js";
 import { describeRequest, measureRequest, recordBlocked, recordSession, type RequestInfo } from "../core/metrics.js";
 import { argsForLog, ipForLog } from "../core/privacy.js";
 import { createServer } from "./server.js";
@@ -37,29 +36,6 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 
 const rpcError = (res: ServerResponse, status: number, message: string, headers?: Record<string, string>) =>
   json(res, status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
-
-/** Launch-page files only. Anything else under /media stays 404, and the bodies are streamed so a video is not buffered. */
-const MEDIA_FILES: ReadonlyArray<readonly [string, string]> = [
-  ["flare-mcp-use-cases-16x9.mp4", "video/mp4"],
-  ["flare-mcp-use-cases-1x1.mp4", "video/mp4"],
-  ["flare-mcp-use-cases-16x9-light.mp4", "video/mp4"],
-  ["flare-mcp-use-cases-1x1-light.mp4", "video/mp4"],
-  ["poster-16x9.jpg", "image/jpeg"],
-  ["poster-1x1.jpg", "image/jpeg"],
-  ["poster-16x9-light.jpg", "image/jpeg"],
-  ["poster-1x1-light.jpg", "image/jpeg"],
-];
-
-type MediaFile = { file: string; type: string; size: number };
-
-function loadMedia(): Map<string, MediaFile> {
-  return new Map(
-    MEDIA_FILES.map(([name, type]) => {
-      const file = join(publicDir, "media", name);
-      return [`/media/${name}`, { file, type, size: statSync(file).size }];
-    }),
-  );
-}
 
 /** `bytes=0-`, `bytes=0-1`, and `bytes=-500`. A multi-range or inverted range is refused. */
 function byteRange(header: string, size: number): { start: number; end: number } | "invalid" {
@@ -219,8 +195,7 @@ export async function startHttpServer() {
     counts.set(ip, count);
     return rateLimit > 0 && count > rateLimit ? Math.ceil((60_000 - (now % 60_000)) / 1000) : 0;
   };
-  const { homePage, favicon } = readPublicFiles();
-  const media = loadMedia();
+  const { homePage, favicon, media } = readPublicFiles();
   const onerror = (error: Error) => console.error("MCP request failed:", error);
   const mcp = createMcpHandler(createServer, { legacy: "stateless", onerror });
   const handleMcp = toNodeHandler(mcp, { onerror });
