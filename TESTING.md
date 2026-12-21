@@ -1,6 +1,6 @@
 # End-to-end checks
 
-`pnpm run test:e2e` runs [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) on Node's test runner (`node --test`). It connects one MCP SDK client to `node dist/index.js` and keeps that connection for the whole run. Merge requests run it from [`.gitlab-ci.yml`](.gitlab-ci.yml) after `pnpm run typecheck` and `pnpm run build`. The e2e job sets `GIT_LFS_SKIP_SMUDGE: "0"` so the checkout has the launch-page videos, not LFS pointers.
+`pnpm run test:e2e` runs [`scripts/e2e.test.mjs`](scripts/e2e.test.mjs) on Node's test runner (`node --test`). It connects one MCP SDK client to `node dist/index.js` and keeps that connection for the whole run. Merge requests run it from [`.gitlab-ci.yml`](.gitlab-ci.yml) after `pnpm run typecheck` and `pnpm run build`. `.gitlab-ci.yml` sets `GIT_LFS_SKIP_SMUDGE: "0"` so the checkout has the launch-page videos, not LFS pointers.
 
 Calls go over stdio, one at a time, on Flare mainnet unless a check says otherwise. An unexpected tool error fails the run. So does a successful call whose `structuredContent` is missing or lacks a field the JSON text has: that field is missing from the tool's `outputSchema`. A rejected call must fail, and its error text must contain the phrase in the table. No tool accepts `execute`. Build first: `pnpm run build`.
 

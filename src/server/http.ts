@@ -37,7 +37,6 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
 const rpcError = (res: ServerResponse, status: number, message: string, headers?: Record<string, string>) =>
   json(res, status, { jsonrpc: "2.0", error: { code: -32000, message }, id: null }, headers);
 
-/** `bytes=0-`, `bytes=0-1`, and `bytes=-500`. A multi-range or inverted range is refused. */
 function byteRange(header: string, size: number): { start: number; end: number } | "invalid" {
   const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match || (match[1] === "" && match[2] === "")) return "invalid";
@@ -223,7 +222,7 @@ export async function startHttpServer() {
       return;
     }
     // POST "/" too, so a client configured with just the host (https://mcp.flare.network) works.
-    // The page is only for browsers (Accept: text/html). Other GETs on / and /mcp stay 405.
+    // The page is only for browsers (Accept: text/html). Other GETs stay 405, which MCP clients already handle.
     if (url.pathname !== path && url.pathname !== "/") {
       json(res, 404, { error: "Not found" });
       return;
