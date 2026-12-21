@@ -387,16 +387,16 @@ Available where `MasterAccountController` is registered: Flare mainnet and Costo
 
 | Tool | Description |
 |---|---|
-| `sa_get_info` | Operator XRPL wallets, Core Vault address, executor, per-instruction fees, Firelight and Upshift vaults, agent vaults |
+| `sa_get_info` | Core Vault address, executor, Firelight and Upshift vaults. Operator wallets, instruction fees, and agent vaults when the controller still exposes them |
 | `sa_get_account` | Personal account for an XRPL address (or check a Flare address): deployed, nonce, pinned executor, balances |
-| `sa_encode_instruction` | 32-byte payment-reference instruction (FXRP transfer or redeem, Firelight and Upshift deposit, redeem, or claim) and the XRPL payment to send |
+| `sa_encode_instruction` | 32-byte payment-reference instruction for inspection. Does not return an XRPL payment. Run the action with `sa_build_custom_instruction`, which pays the Core Vault |
 | `sa_decode_instruction` | Decode a payment reference or a direct-minting memo (`0xFE`, `0xFF`, `0xE0`, `0xE1`, …), offline |
 | `sa_build_custom_instruction` | Arbitrary Flare calls from the personal account: PackedUserOperation, `0xFE` or `0xFF` memo, exact Core Vault payment |
 | `sa_build_recovery_instruction` | `0xE0` skip-memo and `0xE1` fast-forward-nonce recovery memos with on-chain checks |
 | `sa_build_executor_transaction` | Transaction builder: `AssetManager.executeDirectMintingWithData(proof, userOpData)` |
 | `sa_check_transaction` | Whether an XRPL payment was already consumed (`isTransactionIdUsed`) |
 
-Instruction byte layouts follow Flare's `py-flare-common` encoder and `flare-viem-starter`. Legacy collateral-reservation mint instructions (`0x00`, `0x10`, `0x20`) are decoded and are not offered for encoding. This server never sends XRPL transactions. Sign the returned payment with an XRPL wallet, and never set a destination tag.
+Instruction byte layouts follow Flare's `py-flare-common` encoder and `flare-viem-starter`. Legacy collateral-reservation mint instructions (`0x00`, `0x10`, `0x20`) are decoded and are not offered for encoding. Every Smart Accounts XRPL payment goes to the Core Vault. This server never sends XRPL transactions. Sign the returned payment with an XRPL wallet, and never set a destination tag.
 
 ### Wrapped native, delegation, rewards, and staking
 

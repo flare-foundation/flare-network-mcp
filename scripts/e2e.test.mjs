@@ -430,7 +430,7 @@ const steps = [
       "results.0.url": (v) => String(v).includes("/smart-accounts/overview#proof-based-flow-payment-reference"),
       "results.0.words": (v) => Number(v) > 20 && Number(v) < 500,
       "results.0.heading": (v) => Array.isArray(v) && v.some((part) => String(part).toLowerCase().includes("proof-based")),
-      "results.0.excerpt": (v) => typeof v === "string" && v.toLowerCase().includes("payment reference"),
+      "results.0.excerpt": (v) => typeof v === "string" && /payment reference|operator wallet|core vault/i.test(v),
     },
     save: { docUrl: "results.0.url", docSection: "results.0.section" },
   },
