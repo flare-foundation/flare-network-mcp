@@ -17,7 +17,7 @@
     <meta name="color-scheme" content="light dark" />
     <meta
       name="description"
-      content="Ask Flare in plain words. Connect the Flare MCP server to Claude, Cursor, and other AI tools. No API key. The server is read-only."
+      content="Ask Flare in plain words. Connect the Flare MCP server to Claude, Cursor, Codex, Gemini, and other AI tools. No API key. The server is read-only."
     />
     <title>Flare MCP Server</title>
     <link rel="icon" href="/favicon.ico" type="image/svg+xml" />
@@ -136,14 +136,6 @@
         display: flex;
         align-items: center;
         gap: 0.75rem;
-      }
-      header .guide {
-        color: var(--muted);
-        font-weight: 500;
-        text-decoration: none;
-      }
-      header .guide:hover {
-        color: var(--primary);
       }
       #theme {
         display: grid;
@@ -364,6 +356,9 @@
       #connect {
         scroll-margin-top: 1.5rem;
       }
+      #connect h2:focus {
+        outline: none;
+      }
       .cta {
         background: var(--cta-bg);
         color: var(--cta-ink);
@@ -491,6 +486,13 @@
           grid-column: 2;
           justify-self: start;
         }
+        .block {
+          padding-top: 2.35rem;
+        }
+        .block pre {
+          padding-top: 0.35rem;
+          padding-right: 1rem;
+        }
       }
     </style>
   </head>
@@ -521,7 +523,6 @@
             </svg>
             <span class="sr">Switch theme</span>
           </button>
-          <a class="guide" href="https://dev.flare.network/network/guides/flare-mcp-server">Guide</a>
         </div>
       </div>
     </header>
@@ -529,12 +530,12 @@
       <section class="hero">
         <div>
           <h1>Ask Flare in<br />plain words</h1>
-          <p class="lead">Live Flare data in Claude, Cursor, or any MCP client. No API key.</p>
+          <p class="lead">Live Flare data in Claude, Cursor, Codex, Gemini, or any MCP client. No API key.</p>
           <p class="host">
             <code id="endpoint">https://mcp.flare.network</code>
             <button type="button" data-copy="endpoint"><span class="label">Copy</span><span class="sr"> server URL</span></button>
           </p>
-          <p class="clients">Claude · Cursor · Claude Desktop</p>
+          <p class="clients">Claude · Cursor · Codex · Gemini</p>
         </div>
         <div class="stage">
           <video
@@ -626,19 +627,32 @@
       <section id="connect">
         <h2>Connect a client</h2>
         <div class="tabs" role="tablist" aria-label="Client">
-          <button type="button" role="tab" id="tab-claude" aria-controls="panel-claude" aria-selected="true" tabindex="0">
-            Claude Code
-          </button>
+          <button type="button" role="tab" id="tab-claude" aria-controls="panel-claude" aria-selected="true" tabindex="0">Claude</button>
           <button type="button" role="tab" id="tab-cursor" aria-controls="panel-cursor" aria-selected="false" tabindex="-1">Cursor</button>
-          <button type="button" role="tab" id="tab-desktop" aria-controls="panel-desktop" aria-selected="false" tabindex="-1">
-            Claude Desktop
-          </button>
+          <button type="button" role="tab" id="tab-codex" aria-controls="panel-codex" aria-selected="false" tabindex="-1">Codex</button>
+          <button type="button" role="tab" id="tab-gemini" aria-controls="panel-gemini" aria-selected="false" tabindex="-1">Gemini</button>
         </div>
         <div class="panel" role="tabpanel" id="panel-claude" aria-labelledby="tab-claude">
-          <p class="note">Run this in a terminal. It registers the hosted server.</p>
+          <p class="note">Claude Code: run this in a terminal. It registers the hosted server.</p>
           <div class="block">
             <pre id="claude"><code>claude mcp add --transport http flare https://mcp.flare.network</code></pre>
             <button type="button" data-copy="claude"><span class="label">Copy</span><span class="sr"> Claude Code command</span></button>
+          </div>
+          <p class="note">
+            Claude Desktop starts a local command, so connect it with mcp-remote. On macOS the file is
+            <code>~/Library/Application Support/Claude/claude_desktop_config.json</code>. On Windows it is
+            <code>%APPDATA%\Claude\claude_desktop_config.json</code>. Restart Claude Desktop after saving it.
+          </p>
+          <div class="block">
+            <pre id="desktop"><code>{
+  "mcpServers": {
+    "flare": {
+      "command": "npx",
+      "args": ["-y", "mcp-remote", "https://mcp.flare.network"]
+    }
+  }
+}</code></pre>
+            <button type="button" data-copy="desktop"><span class="label">Copy</span><span class="sr"> Claude Desktop config</span></button>
           </div>
         </div>
         <div class="panel" role="tabpanel" id="panel-cursor" aria-labelledby="tab-cursor" hidden>
@@ -655,22 +669,24 @@
             <button type="button" data-copy="cursor"><span class="label">Copy</span><span class="sr"> Cursor config</span></button>
           </div>
         </div>
-        <div class="panel" role="tabpanel" id="panel-desktop" aria-labelledby="tab-desktop" hidden>
-          <p class="note">
-            Claude Desktop starts a local command, so connect it with mcp-remote. On macOS the file is
-            <code>~/Library/Application Support/Claude/claude_desktop_config.json</code>. On Windows it is
-            <code>%APPDATA%\Claude\claude_desktop_config.json</code>. Restart Claude Desktop after saving it.
-          </p>
+        <div class="panel" role="tabpanel" id="panel-codex" aria-labelledby="tab-codex" hidden>
+          <p class="note">Run this in a terminal. It registers the hosted server.</p>
           <div class="block">
-            <pre id="desktop"><code>{
+            <pre id="codex"><code>codex mcp add flare --url https://mcp.flare.network</code></pre>
+            <button type="button" data-copy="codex"><span class="label">Copy</span><span class="sr"> Codex command</span></button>
+          </div>
+        </div>
+        <div class="panel" role="tabpanel" id="panel-gemini" aria-labelledby="tab-gemini" hidden>
+          <p class="note">Add this to <code>~/.gemini/config/mcp_config.json</code>.</p>
+          <div class="block">
+            <pre id="gemini"><code>{
   "mcpServers": {
     "flare": {
-      "command": "npx",
-      "args": ["-y", "mcp-remote", "https://mcp.flare.network"]
+      "url": "https://mcp.flare.network"
     }
   }
 }</code></pre>
-            <button type="button" data-copy="desktop"><span class="label">Copy</span><span class="sr"> Claude Desktop config</span></button>
+            <button type="button" data-copy="gemini"><span class="label">Copy</span><span class="sr"> Gemini config</span></button>
           </div>
         </div>
       </section>
@@ -730,7 +746,7 @@
         <h2 id="cta-title">Bring Flare into your AI.</h2>
         <p>Connect the client you use. No API key.</p>
         <div class="cta-actions">
-          <a class="primary" href="#connect">Connect a client</a>
+          <a class="primary" href="#connect" id="connect-cta">Connect a client</a>
           <a class="secondary" href="https://dev.flare.network/network/guides/flare-mcp-server" target="_blank" rel="noopener noreferrer"
             >View the guide</a
           >
@@ -784,6 +800,25 @@
         matchMedia("(prefers-color-scheme: dark)").addEventListener("change", function () {
           if (saved()) return;
           apply(system());
+        });
+      })();
+
+      (function () {
+        var section = document.getElementById("connect");
+        var cta = document.getElementById("connect-cta");
+        if (!section || !cta) return;
+        var motion = matchMedia("(prefers-reduced-motion: reduce)");
+        cta.addEventListener("click", function (event) {
+          event.preventDefault();
+          section.scrollIntoView({ behavior: motion.matches ? "auto" : "smooth", block: "start" });
+          try {
+            history.replaceState(null, "", "#connect");
+          } catch (e) {}
+          var heading = section.querySelector("h2");
+          if (heading) {
+            heading.setAttribute("tabindex", "-1");
+            heading.focus({ preventScroll: true });
+          }
         });
       })();
 
